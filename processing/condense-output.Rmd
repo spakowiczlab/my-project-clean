@@ -1,0 +1,78 @@
+---
+title: "combine bracken output"
+author: "Caroline Wheeler"
+date: "5/23/2024"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+
+library(tidyverse)
+```
+
+```{r}
+aggregate.dat <- function(dir.path, out.file){
+  fileids <- list.files(dir.path, full.names = T)
+  filenames <- gsub("\\.txt", "", list.files(dir.path))
+  
+  septabs <- lapply(fileids, function(x) read.delim(x, header = TRUE, sep = "\t", stringsAsFactors = FALSE))
+  names(septabs) <- filenames
+  
+  septabs.addnames <- lapply(names(septabs),function(x) septabs[[x]] %>% mutate(sample = x))%>%
+    bind_rows() %>%
+    mutate(name = make.names(name)) 
+  
+  aggtab <- septabs.addnames %>%
+    # mutate(name = str_trunc(name, 9999, "right")) %>%
+    dplyr::select(name, sample, new_est_reads) %>%
+    spread(key = "name", value = "new_est_reads") %>%
+    gather(-sample, key = "name", value = "new_est_reads") %>%
+    mutate(new_est_reads = ifelse(is.na(new_est_reads), 0, new_est_reads)) %>%
+    spread(key = "name", value = "new_est_reads")
+  
+  write.table(x = aggtab, file = out.file, row.names = FALSE, quote = FALSE, sep = "\t")
+  # system(paste0("rm -r ", dir.path))
+}
+```
+
+Save in two locations
+```{r}
+aggregate.dat("/fs/scratch/PDE0023/georgia/uniform-processing/bracken-out", "/fs/scratch/PDE0023/georgia/uniform-processing/bracken-table.txt")
+aggregate.dat("/fs/scratch/PDE0023/georgia/uniform-processing/bracken-out", "/fs/ess/PAS1695/projects/georgia/data/bracken-table.txt")
+```
+
+## Adding the counts
+
+```{r}
+add_human_counts <- function(cpath){
+  bamstats.files <- list.files(file.path(cpath, "STAR-align-stats"), full.names = F)
+  bammapped.ls <- unlist(lapply(bamstats.files, function(x) readLines(file.path(cpath, "STAR-align-stats",x))[5]))
+  names(bammapped.ls) <- gsub("\\.txt", "", bamstats.files)
+  bammapped.form <- bammapped.ls %>%
+    as.data.frame() %>%
+    rownames_to_column(var = "sample") %>%
+    rename("HS.mapped" = ".") %>%
+    mutate(HS.mapped = as.numeric(gsub(" +.*", "", HS.mapped)))
+  
+  k2bout <- read.delim(file.path(cpath, "bracken-table.txt"), sep = "\t", header = T)
+  
+  k2baddhum <- k2bout %>%
+    left_join(bammapped.form) %>%
+    mutate(Homo.sapiens = Homo.sapiens + HS.mapped) %>%
+    dplyr::select(-HS.mapped)
+  
+  write.table(k2baddhum, file.path(cpath, "bracken-table_add-human.txt"), quote = F, row.names = F, sep = "\t")
+}
+```
+
+```{r}
+add_human_counts("/fs/scratch/PDE0023/georgia/uniform-processing")
+```
+
+```{r}
+k2b <- read.table("/fs/scratch/PDE0023/georgia/uniform-processing/bracken-table_add-human.txt", header = T)
+
+write.table(k2b, "/fs/scratch/PDE0023/georgia/bracken-table_add-human.txt", quote = F, row.names = F, sep = "\t")
+write.table(k2b, "/fs/ess/PAS1695/projects/georgia/2025-07-23_bracken-table_add-human.txt", quote = F, row.names = F, sep = "\t")
+```

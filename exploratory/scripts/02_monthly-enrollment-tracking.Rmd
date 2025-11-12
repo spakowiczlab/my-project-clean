@@ -1,0 +1,142 @@
+---
+title: "02_monthly-enrollment-tracking"
+author: "Dan Spakowicz"
+date: "9/29/2021"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+
+library(readxl)
+library(tidyverse)
+library(broom)
+```
+
+```{r}
+# This file will eventually move to somewhere on OneDrive
+x <- readxl::read_xlsx("../data/derived/2022-09-29_GEORGIA Monthly enrollment tracker.xlsx") %>%
+  drop_na(`Actual Enrollment`, Date)
+
+summary(x)
+str(x$Date)
+```
+
+```{r}
+x %>%
+  ggplot(aes(x = Date, y = `Actual Enrollment`)) +
+  geom_point() +
+  theme_bw()
+```
+
+```{r}
+mean <- mean(x$`Actual Enrollment`)
+
+x %>%
+  ggplot(aes(x = `Actual Enrollment`)) +
+  geom_density() +
+  theme_bw() +
+  geom_vline(xintercept = mean,
+             linetype = "dashed") +
+  annotate(geom = "text",
+           x = mean-1,
+           y = 0.1,
+           label = paste0("Mean = ", mean))
+  
+```
+
+
+```{r}
+y <- 
+  x %>%
+  mutate(n.consented = cumsum(`Actual Enrollment`)) %>%
+  mutate(num.date = as.numeric(as.Date(Date))) %>%
+  mutate(origin = "data")
+
+```
+
+```{r}
+target.samplesize <- 71
+
+y %>%
+  ggplot(aes(x = Date, y = n.consented)) +
+  geom_point() +
+  theme_bw() +
+  stat_smooth(method = "lm") +
+  geom_hline(yintercept = target.samplesize, 
+             color = "red", 
+             linetype = "dotted")
+```
+
+```{r}
+mod <- loess(formula = n.consented ~ num.date, 
+             data = y,
+             control = loess.control(surface = "direct"))
+
+summary(mod)
+```
+
+```{r}
+mod <- lm(formula = n.consented ~ num.date, 
+             data = y)
+summary(mod)
+```
+
+```{r}
+# Define the prediction time window
+new.data <- data.frame(num.date = as.numeric(seq.Date(from = Sys.Date(),
+                                                  to = as.Date("2023-04-01"), 
+                                                  by = "months")
+                                             )
+                       )
+
+pred <- predict(object = mod,
+                newdata = new.data,
+                interval = "confidence") %>%
+  data.frame
+
+model.out <- data.frame(n.consented = pred$fit,
+                        lwr = pred$lwr,
+                        upr = pred$upr,
+                        Date = as.Date(new.data$num.date, 
+                                       origin = as.Date("1970-01-01")),
+                        origin = "prediction")
+
+head(model.out)
+```
+
+```{r}
+model.out %>%
+  ggplot(aes(x = Date, y = n.consented)) +
+  geom_point() +
+  geom_line() +
+  geom_ribbon(aes(ymin = lwr, ymax = upr), alpha = 0.1) +
+  theme_bw()
+```
+
+```{r}
+dm <- 
+  y %>%
+  bind_rows(model.out) %>%
+  mutate(n.consented = round(n.consented))
+
+head(dm)
+```
+
+```{r}
+target.samplesize <- 50
+
+dm %>%
+  ggplot(aes(Date, n.consented)) +
+  geom_point(aes(color = origin)) +
+  geom_hline(yintercept = target.samplesize, 
+             color = "red", 
+             linetype = "dotted") +
+  geom_ribbon(aes(ymin = lwr, ymax = upr, fill = origin), 
+              alpha = 0.2, show.legend = FALSE) +
+  theme_bw() +
+  labs(y = "Number Consented")
+ggsave("../figures/n-consented-prediction.png",
+       height = 3, width = 5)
+```
+

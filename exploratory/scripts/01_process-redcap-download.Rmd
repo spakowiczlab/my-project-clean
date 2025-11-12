@@ -1,0 +1,63 @@
+---
+title: "01_process-redcap-download"
+author: "Dan Spakowicz"
+date: "9/15/2021"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+
+# Load required packages
+library(tidyverse)
+library(writexl)
+
+# Load required functions
+source(file.path("..", "functions", "label-redcap-download-variables.R"))
+```
+
+## R Markdown
+
+This script reads in the downloaded redcap database from the georgia project, cleans and exports the cleaned table.
+
+```{r read}
+# Read in a version of the data with coding compliant variable names 
+x <- read_csv("T:/Labs/Spakowicz/Georgia/data/raw/redcap/2021-09-15/P969LongitudinalChan_DATA_2021-09-15_1105.csv") 
+
+x <- labelREDCapVars(x)
+
+# Read in a version of the data with human readable variable names 
+y <- read_csv("T:/Labs/Spakowicz/Georgia/data/raw/redcap/2021-09-15/P969LongitudinalChan_DATA_LABELS_2021-09-15_1325.csv")
+```
+
+## Filter to rows containing data
+
+```{r}
+enrollment <- 
+  x %>%
+  drop_na(participant_contact_information_timestamp)
+
+labeled.enr <- 
+  y %>%
+  filter(is.na(`Repeat Instrument`)) %>%
+  filter(grepl("Enrollment", `Event Name`))
+```
+
+
+```{r write}
+filename <- paste0(format(Sys.Date(), "%F"), "_redcap-enrollment.xlsx")
+
+writexl::write_xlsx(enrollment,
+                 paste0("T:/Labs/Spakowicz/Georgia/data/derived/",
+                        filename)
+)
+
+filename.labs <- paste0(format(Sys.Date(), "%F"), "_redcap-enrollment_labeled.xlsx")
+
+writexl::write_xlsx(labeled.enr,
+                 paste0("T:/Labs/Spakowicz/Georgia/data/derived/",
+                        filename.labs)
+)
+
+```
+

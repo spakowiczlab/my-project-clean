@@ -1,0 +1,98 @@
+---
+title: "jaz.clin.vag.cleaned.models"
+author: "Julia Zalewski"
+date: "2025-05-21"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+## R Markdown
+```
+> library(lme4)
+
+> baseline_1yr <- clin.vag.cleaned %>% filter(Timepoint %in% c("Baseline", "12 Months"))
+> baseline_1yr$Timepoint <- factor(baseline_1yr$Timepoint, levels = c("Baseline", "12 Months"))
+> model <- lmer(vag_length_1 ~ Timepoint + (1 | `Study ID`), data = baseline_1yr)
+> Summary(model)
+> summary(model)
+Linear mixed model fit by REML. t-tests use Satterthwaite's method [lmerModLmerTest
+]
+Formula: vag_length_1 ~ Timepoint + (1 | `Study ID`)
+   Data: baseline_1yr
+
+REML criterion at convergence: 241.6
+
+Scaled residuals: 
+    Min      1Q  Median      3Q     Max 
+-2.3085 -0.6668  0.0529  0.5645  2.6166 
+
+Random effects:
+ Groups   Name        Variance Std.Dev.
+ Study ID (Intercept) 0.1327   0.3642  
+ Residual             1.2042   1.0974  
+Number of obs: 77, groups:  Study ID, 58
+
+Fixed effects:
+                   Estimate Std. Error      df t value Pr(>|t|)    
+(Intercept)          9.8123     0.1603 74.8468  61.223  < 2e-16 ***
+Timepoint12 Months  -0.7955     0.2739 45.7107  -2.904  0.00565 ** 
+---
+Signif. codes:  0 ‘***’ 0.001 ‘**’ 0.01 ‘*’ 0.05 ‘.’ 0.1 ‘ ’ 1
+
+Correlation of Fixed Effects:
+            (Intr)
+Tmpnt12Mnth -0.541
+
+
+> baseline_2yr <- clin.vag.cleaned %>% filter(Timepoint %in% c("Baseline", "24 Months"))
+> baseline_2yr$Timepoint <- factor(baseline_2yr$Timepoint, levels = c("Baseline", "24 Months"))
+> model2 <- lmer(vag_length_1 ~ Timepoint + (1 | `Study ID`), data = baseline_2yr)
+boundary (singular) fit: see help('isSingular')
+> Summary(model2)
+Error in (function (classes, fdef, mtable)  : 
+  unable to find an inherited method for function ‘Summary’ for signature ‘"lmerModLmerTest"’
+  
+ > oneyr_2yr <- clin.vag.cleaned %>% filter(Timepoint %in% c("12 Months", "24 Months")) 
+ > oneyr_2yr$Timepoint <- factor(oneyr_2yr$Timepoint, levels = c("12 Months", "24 Months"))
+> model3 <- lmer(vag_length_1 ~ Timepoint + (1 | `Study ID`), data = oneyr_2yr)
+boundary (singular) fit: see help('isSingular')
+
+> baseline_postrad <- clin.vag.cleaned %>% filter(Timepoint %in% c("Baseline", "1 Month", "3 Months", "6 Months"))
+> baseline_postrad$Timepoint <- factor(baseline_postrad$Timepoint, levels = c("Baseline", "1 Month", "3 Months", "6 Months"))
+> model4 <- lmer(vag_length_1 ~ Timepoint + (1 | `Study ID`), data = baseline_postrad)
+> summary(model4)
+Linear mixed model fit by REML. t-tests use Satterthwaite's method [lmerModLmerTest
+]
+Formula: vag_length_1 ~ Timepoint + (1 | `Study ID`)
+   Data: baseline_postrad
+
+REML criterion at convergence: 417.7
+
+Scaled residuals: 
+    Min      1Q  Median      3Q     Max 
+-4.1355 -0.3805  0.0130  0.5657  1.6439 
+
+Random effects:
+ Groups   Name        Variance Std.Dev.
+ Study ID (Intercept) 1.0323   1.0160  
+ Residual             0.9809   0.9904  
+Number of obs: 124, groups:  Study ID, 63
+
+Fixed effects:
+                  Estimate Std. Error      df t value Pr(>|t|)    
+(Intercept)         9.7691     0.1917 94.2885  50.948  < 2e-16 ***
+Timepoint1 Month   -0.4005     0.2209 53.3122  -1.813   0.0754 .  
+Timepoint3 Months  -0.7581     0.5404 65.9618  -1.403   0.1653    
+Timepoint6 Months  -1.3627     0.2701 65.4428  -5.046 3.84e-06 ***
+---
+Signif. codes:  0 ‘***’ 0.001 ‘**’ 0.01 ‘*’ 0.05 ‘.’ 0.1 ‘ ’ 1
+
+Correlation of Fixed Effects:
+            (Intr) Tmpn1M Tmpn3M
+Timpnt1Mnth -0.488              
+Tmpnt3Mnths -0.177  0.132       
+Tmpnt6Mnths -0.439  0.405  0.089
+ 

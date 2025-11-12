@@ -1,0 +1,205 @@
+---
+title: "Honors Thesis"
+author: "Naa Dromo Korley"
+date: "2023-10-12"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+
+library(tidyverse)
+library(foreign)
+```
+
+read in data
+```{r}
+fsfi<-read.csv("/fs/ess/PAS1695/projects/georgia/redcap/baseline.csv")
+fsfi.1<-read.csv("/fs/ess/PAS1695/projects/georgia/redcap/month1.csv")
+fsfi.12<-read.csv("/fs/ess/PAS1695/projects/georgia/redcap/month12.csv")
+fsfi.6<-read.csv("/fs/ess/PAS1695/projects/georgia/redcap/month6.csv")
+
+# table indicating which microbiome samples have been collected  
+key <- read.csv("../data/derived/2022-05-25_RNAseq_run1_sample-key_w-timepoints.csv")
+
+colnames(fsfi)
+
+```
+Combine baseline and 1 month
+```{r}
+#combining baseline and 1 month
+fsfi <- 
+  fsfi %>%
+  select(-X) %>%
+  rename_with( ~ paste0(.x, ".baseline"), -record_id)
+
+fsfi.1 <- 
+  fsfi.1 %>%
+  select(-X) %>%
+  rename_with( ~ paste0(.x, ".1month"), -record_id)
+
+fsfi.comb <- 
+  full_join(fsfi, fsfi.1)
+```
+
+combining baseline and 6 month
+```{r}
+# fsfi <- 
+#   fsfi %>%
+# #  select(-X) %>%
+#   rename_with( ~ paste0(.x, ".baseline"), -record_id)
+
+fsfi.6 <- 
+  fsfi.6 %>%
+  select(-X) %>%
+  rename_with( ~ paste0(.x, ".6month"), -record_id)
+
+fsfi.full.comb <- full_join(fsfi.comb, fsfi.6)
+
+```
+
+histogram
+```{r}
+# fsfi %>%
+#   ggplot()+ geom_histogram(aes(x=guilty_about_sexual_diffic))
+#   fsfi %>%
+#     ggplot()+ geom_histogram(aes(x=worried_about_sex))
+#   fsfi.12 %>%
+#     ggplot()+ geom_histogram(aes(x=distressed_about_your_sex))
+#   fsfi %>%
+#     ggplot()+ geom_histogram(aes(x=distressed_about_your_sex))
+#   fsfi.12 %>%
+#     ggplot()+ geom_histogram(aes(x=guilty_about_sexual_diffic))
+#   fsfi %>%
+#     ggplot()+ geom_histogram(aes(x=FSFI_Lubrication))
+#   fsfi.12 %>%
+#     ggplot()+ geom_histogram(aes(x=FSFI_Lubrication))
+#   fsfi <- fsfi %>%
+#     mutate(vaginal_lengthdouble = as.double(vagina_length))
+#   fsfi %>%
+#     ggplot()+ geom_histogram(aes(x=vaginal_lengthdouble))
+```
+Histograms of specific variables
+
+```{r}
+fsfi.comb %>%
+  ggplot(aes(x = fsfi.comb$vaginal_stenosis.1month- fsfi.comb$vaginal_stenosis.baseline)) +
+  geom_histogram() +
+   geom_vline(xintercept = 0.25, linetype = "dotted")
+
+fsfi.comb <- fsfi.comb %>% 
+  mutate(vaginal_stenosis_dif = fsfi.comb$vaginal_stenosis.1month- fsfi.comb$vaginal_stenosis.baseline,
+         stenosisdiff_bin= ifelse(vaginal_stenosis_dif < 0.25, "no change/ decrease","increase") )
+
+
+
+fsfi.comb %>%
+  ggplot(aes(x = fsfi.comb$vaginal_lubricant_reco.1month- fsfi.comb$vaginal_lubricant_reco.baseline)) +
+  geom_histogram() 
+
+fsfi.comb %>%
+  ggplot(aes(x = fsfi.comb$FSFI_Pain.1month- fsfi.comb$FSFI_Pain.baseline)) +
+  geom_histogram()+
+   geom_vline(xintercept = 0.5, linetype = "dotted")
+
+fsfi.comb <- fsfi.comb %>%
+  mutate(FSFI_Pain_dif = fsfi.comb$FSFI_Pain.1month- fsfi.comb$FSFI_Pain.baseline, 
+         paindiff_bin= ifelse(FSFI_Pain_dif < 0.5, "no change/ decrease", "increase"))
+
+fsfi.comb %>%
+  ggplot(aes(x = as.numeric(fsfi.comb$vagina_length.1month)- as.numeric(fsfi.comb$vagina_length.baseline))) +
+  geom_histogram() +geom_vline(xintercept = 0.4, linetype = "dotted")
+
+fsfi.comb <- fsfi.comb %>%
+  mutate(vagina_length_dif = as.numeric(fsfi.comb$vagina_length.1month)- as.numeric(fsfi.comb$vagina_length.baseline), 
+         vagina_lengthdif_bin= ifelse(vagina_length_dif < 0.4, "no change/ decrease", "increase"))
+
+
+hist(fsfi.comb$vas_total_score.1month - fsfi.comb$vas_total_score.baseline)
+
+fsfi.comb %>%
+  ggplot(aes(x = fsfi.comb$vas_total_score.1month- fsfi.comb$vas_total_score.baseline)) +
+  geom_histogram()+geom_vline(xintercept = 10, linetype = "dotted")
+
+fsfi.comb <- fsfi.comb %>%
+  mutate(vas_total_score_dif = fsfi.comb$vas_total_score.1month- fsfi.comb$vas_total_score.baseline, 
+         totalscorediff_bin= ifelse(vas_total_score_dif < 10, "no change/ decrease", "increase"))
+```
+Dr. Spack New histograms
+
+```{r}
+fsfi.comb %>%
+  ggplot(aes(x = fsfi.comb$FSFI_Total.6month- fsfi.comb$FSFI_Total.baseline)) +
+  geom_histogram()
+
+fsfi.comb %>%
+  ggplot(aes(x = fsfi.comb$vagina_length.1month- fsfi.comb$vagina_length.baseline)) +
+  geom_histogram()
+
+fsfi.comb %>%
+  ggplot(aes(x = fsfi.comb$stenosis_value.1month- fsfi.comb$stenosis_value.baseline)) +
+  geom_histogram()
+
+fsfi.06 %>%
+  ggplot(aes(x = fsfi.06$vagina_length- fsfi.06$vagina_length.baseline)) +
+  geom_histogram()
+
+```
+
+```{r}
+key.baseline <- 
+  key %>%
+  filter(Timepoint == "Baseline")
+```
+
+# Subset to pts with Baseline microbiome samples
+
+```{r}
+fsfi.full.comb.m <- 
+  fsfi.full.comb %>%
+  filter(record_id %in% key$subNum) 
+```
+
+# Create new variables for the change in length, stenosis, and fsfi
+
+```{r}
+changes <- 
+  fsfi.full.comb.m %>%
+  mutate(vagina_length.6month_num = gsub("\\s*cm|>", "", vagina_length.baseline),
+         vagina_length.6month_num = as.numeric(vagina_length.6month_num)) %>%
+   mutate(vagina_length.baseline_num = gsub("\\s*cm|>", "", vagina_length.baseline),
+          vagina_length.baseline_num = as.numeric(vagina_length.baseline_num)) %>%
+  mutate(change_length_6mo.base = vagina_length.baseline_num - vagina_length.baseline_num,
+         change_stenosis_6mo.base = vaginal_stenosis.6month - vaginal_stenosis.baseline,
+         change_fsfi_6mo.base = FSFI_Total.6month - FSFI_Total.baseline) %>%
+  select(change_length_6mo.base,
+         change_stenosis_6mo.base,
+         change_fsfi_6mo.base)
+
+changes %>%
+  gather() %>%
+  ggplot(aes(x = value)) +
+  geom_histogram() +
+  facet_wrap(~key)
+
+
+sum(changes$change_fsfi_6mo.base >= 0, na.rm = TRUE)
+```
+
+
+
+```{r}
+fsfi.comb.bin <- fsfi.comb %>%
+  select(record_id, stenosisdiff_bin, paindiff_bin, vagina_lengthdif_bin,totalscorediff_bin  )
+```
+
+
+```{r}
+write.csv(fsfi.comb.bin, "../data/binaryvariables.csv", row.names = F)
+```
+
+Volcano Plot
+```{r}
+
+```
+

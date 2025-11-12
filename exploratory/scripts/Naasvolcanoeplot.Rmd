@@ -1,0 +1,61 @@
+---
+title: "Volcanoe"
+author: "Naa Dromo Korley"
+date: "2023-07-13"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+
+library(tidyverse)
+library(ggplot2)
+library(ggrepel)
+```
+
+reading data
+```{r}
+results<-read.csv("../data/deseq2_results_FSFI.csv")
+```
+
+example of how to plot
+```{}
+g <- resPlot %>%
+  ggplot(aes(x=log2FoldChange, y=-log10(pvalue), label=delabel)) + 
+  theme(legend.key.size = unit(1, 'cm'), legend.title = element_text(size=7), legend.text = element_text(size=7), axis.text =element_text(size = 7), axis.title=element_text(size=7)) +
+  theme_bw(base_size = 7) +
+  geom_point(colour="honeydew4") +
+  geom_point(data=highlight_df, aes(x=log2FoldChange, y=-log10(pvalue), label=delabel, color = `Taxonomic Grouping`),size=1) +
+  scale_color_manual(values=c("red3", "cyan4", "darkgreen", "darkgoldenrod2", "salmon2", "cornflowerblue", "deeppink4")) +
+  geom_vline(xintercept=c(low, high), linetype="dotted") +
+  geom_hline(yintercept=1, linetype="dotted") + 
+  theme_bw(base_size = 7) 
+g
+
+# another example of basic scatter plot in R
+# iris = the data set, your dataset is 'results'
+ggplot(iris, aes(x=Sepal.Length, y=Sepal.Width)) + 
+    geom_point()
+```
+```{r}
+results<- results %>%
+  mutate(mlabel = ifelse(log2FoldChange > 10 | log2FoldChange < -10, X, NA)  )
+
+newcolor<- results %>%
+  filter(!is.na(mlabel))
+```
+
+Naa's plot
+```{r}
+
+
+
+ggplot(results, aes(x=log2FoldChange, y=-log10(pvalue),label = mlabel )) +
+  geom_point(color = "honeydew4") +
+  geom_text_repel()+
+  geom_point(data=newcolor, aes(x=log2FoldChange, y=-log10(pvalue), color = "coral4"))+
+  theme_bw()+
+  theme(legend.position = "none")
+
+ggsave("../figures/naavolcanoplot.png", device = "png", width = 5, height = 3, dpi = 400)  
+```

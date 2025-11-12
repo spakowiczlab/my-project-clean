@@ -1,0 +1,41 @@
+---
+title: "star-sensitivity-test"
+author: "Dan Spakowicz"
+date: "7/6/2022"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+#STAR sensitivity test
+```{r}
+sensitivity <- function(path){
+  
+  ls <- list.files(path, pattern = "data", full.names = T)
+  temp <- lapply(ls, function(x) sets_summary(x) %>% mutate(filter.score = x))
+  
+  out<- temp %>%
+    bind_rows()%>%
+    select(Human, Microbe, unclassified.approx,filter.score, counts)%>%
+    mutate(counts = as.numeric(counts))%>%
+    group_by(filter.score)%>%
+    summarise(HS.sum = sum(Human.other),
+           Microbe.sum = sum(Microbe),
+           unclass.sum = sum(unclassified.approx),
+           count.sum = sum(counts))%>%
+    mutate(filter.score = gsub(".*_","",filter.score))%>%
+    gather(-filter.score, key = type, value = reads)
+  
+  plot <- ggplot(out, aes(x = filter.score, y = reads, group = type, color = type))+
+    geom_line()+
+    geom_point()
+  
+  x <- list(out, plot)
+  names(x) <- c("out", "plot")
+  return(x)
+}
+
+sen <-sensitivity("/fs/ess/PAS1695/georgia-processing")
+```

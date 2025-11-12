@@ -1,0 +1,446 @@
+---
+title: "Figure 1"
+author: "Julia Zalewski"
+date: "10/19/2025"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+
+library(tidyverse)
+library(lme4)
+library(lmerTest)
+library(dplyr)
+library(ggplot2)
+library(nlme)
+library(emmeans)
+library(data.table)
+library(viridis)
+setwd("~/Documents/GitHub/georgia/processing/data")
+```
+
+# Vaginal Length Longitudinal Plot
+```{r}
+#load data
+baseline_2yr <- 
+  readRDS("~/Documents/GitHub/georgia/processing/data/ClinicalProcessing05OCT2025JAZ.RDS")
+baseline_2yr   <- baseline_2yr%>%
+  filter(`Event Name` != "Enrollment and Data Collection")
+baseline_2yr   <- baseline_2yr%>%
+rename(vag_length_1 = "vagina_length_clean",
+      stenosis_1 = "stenosis_value_clean")
+
+#check distribution of vaginal length
+baseline_2yr %>% 
+  ggplot(aes(x = vag_length_1)) +
+  geom_histogram(bins=30)+
+  labs(title = "Vaginal Length, 30 Bins")
+ggsave("vaglengthbin302yr.jpg")
+
+#run LMM with continuous time
+
+#linear time
+# model <- lmer(vag_length_1 ~ Timepoint_num + (Timepoint_num | `Study ID`), 
+#               data = baseline_2yr)
+#quadratic time
+model_quadratic <- lmer(vag_length_1 ~ Timepoint_num + 
+                          I(Timepoint_num^2) + (Timepoint_num | `Study ID`), 
+                        data = baseline_2yr)
+#cubed time
+# model_quadraticcube <- lmer(vag_length_1 ~ Timepoint_num + 
+#                           I(Timepoint_num^2) +I(Timepoint_num^3)+ 
+#                             (Timepoint_num | `Study ID`), 
+#                         data = baseline_2yr)
+#compare model
+# AIC(model, model_quadratic, model_quadraticcube)
+# 
+# #Gyncancer adjustment
+# model_quadraticgyn <- lmer(vag_length_1 ~ Timepoint_num + 
+#                           I(Timepoint_num^2) + gyncancer+ 
+#                             (Timepoint_num | `Study ID`), 
+#                         data = baseline_2yr)
+# AIC(model_quadratic, model_quadraticgyn)
+
+#difference is less than 2, 
+#therefore using the less complicated model is preferred
+#choosing the quadratic model moving forward
+
+length_summary <- summary(model_quadratic)
+
+# Convert fixed effects (coefficients) to a data.frame
+lengthcoef_df <- as.data.frame(coef(summary(model_quadratic)))
+
+# Save to CSV
+fwrite(lengthcoef_df, "~/Documents/GitHub/georgia/Manuscript/Data/length_conttimecoefficients.csv")
+file.exists("~/Documents/GitHub/georgia/Manuscript/Data/length_conttimecoefficients.csv")
+
+#check model assumptions
+fit_stats <- data.frame(
+  AIC = AIC(model_quadratic),
+  BIC = BIC(model_quadratic),
+  logLik = logLik(model_quadratic)
+)
+fwrite(fit_stats, "~/Documents/GitHub/georgia/Manuscript/Data/model_quadratic_fit_stats.csv")
+file.exists("~/Documents/GitHub/georgia/Manuscript/Data/model_quadratic_fit_stats.csv")
+
+#Vaginal length contrasts
+baseline_2yr <- baseline_2yr %>%
+  rename(Timepoint = `Event Name`)
+baseline_2yr <- baseline_2yr %>%
+  rename(studyid = `Study ID`)
+baseline_clean <- baseline_2yr %>%
+  filter(!is.na(vag_length_1), !is.na(Timepoint), !is.na(studyid))
+#Unstructured model
+# fit1 <- gls(vag_length_1 ~ factor(Timepoint), data=baseline_clean, 
+#             correlation = corSymm(form = ~ 1|studyid), weights = varIdent(form = ~ 1 | Timepoint))
+#Model does not converge
+
+#exchangeable 
+fit_exchange <- gls(
+  vag_length_1 ~ factor(Timepoint),
+  data = baseline_clean,
+  correlation = corCompSymm(form = ~ Timepoint | studyid),
+  weights = varIdent(form = ~ 1 | Timepoint)
+)
+
+#perform likelihood ratio test to assess overall effect of timepoint
+#on vaginal length
+fit_exchange_ml <- gls(
+  vag_length_1 ~ factor(Timepoint),
+  data = baseline_clean,
+  correlation = corCompSymm(form = ~ Timepoint | studyid),
+  weights = varIdent(form = ~ 1 | Timepoint),
+  method = "ML"
+)
+
+fit_null_ml <- gls(
+  vag_length_1 ~ 1,
+  data = baseline_clean,
+  correlation = corCompSymm(form = ~ Timepoint | studyid),
+  weights = varIdent(form = ~ 1 | Timepoint),
+  method = "ML"
+)
+
+anova(fit_null_ml, fit_exchange_ml)
+
+# #try ar1 correlation with exponential covariance matrix
+# fit_exp <- gls(
+#   vag_length_1 ~ factor(Timepoint_num),
+#   data = baseline_clean,
+#   correlation = corExp(form = ~ Timepoint_num | studyid),  # exponential correlation
+#   weights = varIdent(form = ~ 1 | Timepoint)
+# )
+# 
+# #AIC
+# AIC(fit_exp, fit_exchange)
+#fit_exp	15	571.6101		
+#fit_exchange	15	567.7510	
+
+#choose fit_exchange moving forward, lower AIC
+summary(fit_exchange)
+summary(fit_exchange)$tTable
+plot(fit_exchange)
+
+emm<-(emmeans(fit_exchange, ~Timepoint))
+contrast(emm, method = "trt.vs.ctrl", ref = 1, adjust = "tukey")
+emmeans_df <- as.data.frame(emm)
+
+#save .csv
+fwrite(emmeans_df, "~/Documents/GitHub/georgia/Manuscript/Data/emmeanslength_results.csv")
+file.exists("~/Documents/GitHub/georgia/Manuscript/Data/emmeanslength_results.csv")
+
+mycolor <- viridis(1, option = "D")  # returns one color from default viridis
+#Figure 1a
+ggplot(baseline_clean, aes(x = Timepoint, y = vag_length_1)) +
+  geom_point(position = position_jitter(width = 0.1), alpha = 0.5, size = 0.5) +# Raw data points
+  geom_point(data = emmeans_df, aes(x = Timepoint, y = emmean), 
+             color = mycolor,size = 2, inherit.aes = FALSE) +  # Emmeans
+  geom_errorbar(data = emmeans_df, aes(x = Timepoint, ymin = lower.CL, ymax = upper.CL), 
+            width = 0.2, color = mycolor,inherit.aes = FALSE) +  # Confidence intervals
+    geom_ribbon(
+  data = emmeans_df,
+  aes(x = as.numeric(Timepoint), ymin = lower.CL, ymax = upper.CL),
+  fill = mycolor,
+  alpha = 0.1,
+  inherit.aes = FALSE
+) +
+  labs(y = "Vaginal Length", x = "Months after Radiation") +
+  theme_minimal(base_size = 6)+  
+  scale_y_continuous(limits = c(0, 15))
+  #save plot to file
+ggsave("~/Documents/GitHub/georgia/Manuscript/Figures/vaglength.svg", height = 2, width = 3)
+
+#PIIO
+ggplot(baseline_clean, aes(x = Timepoint, y = vag_length_1)) +
+  geom_point(position = position_jitter(width = 0.2), alpha = 0.5) +  # Raw data points
+  geom_point(data = emmeans_df, aes(x = Timepoint, y = emmean), color = mycolor, size = 3, inherit.aes = FALSE) +  # Emmeans
+  geom_errorbar(data = emmeans_df, aes(x = Timepoint, ymin = lower.CL, ymax = upper.CL), 
+            width = 0.2, color = mycolor, inherit.aes = FALSE) +  # Confidence intervals
+    geom_ribbon(
+  data = emmeans_df,
+  aes(x = as.numeric(Timepoint), ymin = lower.CL, ymax = upper.CL),
+  fill = mycolor,
+  alpha = 0.1,
+  inherit.aes = FALSE
+) +
+  labs(y = "Vaginal Length", x = "Months after Radiation") +
+  theme_classic(base_size = 18)+theme_minimal() + 
+  scale_y_continuous(limits = c(0, 15))+ theme(
+    axis.title.x = element_text(size = 18),
+    axis.title.y = element_text(size = 18))
+  #save plot to file
+ggsave("~/Documents/GitHub/georgia/Manuscript/Figures/PIIO DEC 2025/vaglength.svg", height = 4.29, width = 7.29)
+```
+
+# Vaginal Diameter Longitudinal Plot
+```{r}
+#check distribution of vaginal diameter
+baseline_2yr %>% 
+  ggplot(aes(x = stenosis_1)) +
+  geom_histogram(bins=30)+
+  labs(title = "Vaginal Diameter, 30 Bins")
+ggsave("vagdiambin302yr.jpg")
+
+#run LMM with continuous time
+
+#linear time
+modelsten <- lmer(stenosis_1 ~ Timepoint_num + (Timepoint_num | studyid), 
+              data = baseline_2yr)
+#quadratic time
+# modelsten_quadratic <- lmer(stenosis_1 ~ Timepoint_num + 
+#                           I(Timepoint_num^2) + (Timepoint_num | studyid), 
+#                         data = baseline_2yr)
+# #cubed time
+# modelsten_quadraticcube <- lmer(stenosis_1 ~ Timepoint_num + 
+#                           I(Timepoint_num^2) +I(Timepoint_num^3)+ 
+#                             (Timepoint_num | studyid), 
+#                         data = baseline_2yr)
+# #compare model
+# AIC(modelsten, modelsten_quadratic, modelsten_quadraticcube)
+# 
+# #Gyncancer adjustment
+# modelsten_gyn <- lmer(stenosis_1 ~ Timepoint_num + gyncancer+ 
+#                             (Timepoint_num | studyid), 
+#                         data = baseline_2yr)
+# AIC(modelsten, modelsten_gyn)
+
+#modelsten 5 AIC lower than gynadjustment, 
+#therefore using the less complicated model is preferred
+#choosing the quadratic model moving forward
+
+diam_summary <- summary(modelsten)
+
+# Convert fixed effects (coefficients) to a data.frame
+stencoef_df <- as.data.frame(coef(summary(modelsten)))
+
+# Save to CSV
+fwrite(stencoef_df, "~/Documents/GitHub/georgia/Manuscript/Data/sten_conttimecoefficients.csv")
+file.exists("~/Documents/GitHub/georgia/Manuscript/Data/sten_conttimecoefficients.csv")
+
+#check model assumptions
+fit_statssten <- data.frame(
+  AIC = AIC(modelsten),
+  BIC = BIC(modelsten),
+  logLik = logLik(modelsten)
+)
+fwrite(fit_statssten, "~/Documents/GitHub/georgia/Manuscript/Data/modelsten_fit_stats.csv")
+file.exists("~/Documents/GitHub/georgia/Manuscript/Data/modelsten_fit_stats.csv")
+
+#Vaginal length contrasts
+baseline_cleansten <- baseline_2yr %>%
+  filter(!is.na(stenosis_1), !is.na(Timepoint), !is.na(studyid))
+#Unstructured model
+# fit1sten <- gls(stenosis_1 ~ factor(Timepoint), data=baseline_cleansten, 
+#             correlation = corSymm(form = ~ 1|studyid), weights = varIdent(form = ~ 1 | Timepoint))
+#Model does not converge
+
+#exchangeable 
+fit_exchangesten <- gls(
+  stenosis_1 ~ factor(Timepoint),
+  data = baseline_cleansten,
+  correlation = corCompSymm(form = ~ Timepoint | studyid),
+  weights = varIdent(form = ~ 1 | Timepoint)
+)
+
+#perform likelihood ratio test to assess overall effect of timepoint
+#on vaginal stenosis
+fit_exchange_mls <- gls(
+  stenosis_1 ~ factor(Timepoint),
+  data = baseline_cleansten,
+  correlation = corCompSymm(form = ~ Timepoint | studyid),
+  weights = varIdent(form = ~ 1 | Timepoint),
+  method = "ML"
+)
+
+fit_null_mls <- gls(
+  stenosis_1 ~ 1,
+  data = baseline_cleansten,
+  correlation = corCompSymm(form = ~ Timepoint | studyid),
+  weights = varIdent(form = ~ 1 | Timepoint),
+  method = "ML"
+)
+
+anova(fit_null_mls, fit_exchange_mls)
+
+#try ar1 correlation with exponential covariance matrix
+# fit_expsten <- gls(
+#   stenosis_1 ~ factor(Timepoint_num),
+#   data = baseline_cleansten,
+#   correlation = corExp(form = ~ Timepoint_num | studyid),  # exponential correlation
+#   weights = varIdent(form = ~ 1 | Timepoint)
+# )
+# 
+# #AIC
+# AIC(fit_expsten, fit_exchangesten)
+#fit_expsten	15	205.0859		
+#fit_exchangesten	15	182.4529	
+
+#choose fit_exchange moving forward, lower AIC
+summary(fit_exchangesten)
+summary(fit_exchangesten)$tTable
+plot(fit_exchangesten)
+
+emmsten<-(emmeans(fit_exchangesten, ~Timepoint))
+contrast(emmsten, method = "trt.vs.ctrl", ref = 1, adjust = "tukey")
+emmeans_dfsten <- as.data.frame(emmsten)
+
+#save .csv
+fwrite(emmeans_dfsten, "~/Documents/GitHub/georgia/Manuscript/Data/emmeanssten_results.csv")
+file.exists("~/Documents/GitHub/georgia/Manuscript/Data/emmeanssten_results.csv")
+
+#Figure 1b
+ggplot(baseline_cleansten, aes(x = Timepoint, y = stenosis_1)) +
+  geom_point(position = position_jitter(width = 0.1), alpha = 0.5, size = 0.5) +# Raw data points
+  geom_point(data = emmeans_dfsten, aes(x = Timepoint, y = emmean), 
+             color = mycolor,size = 2, inherit.aes = FALSE) +  # Emmeans
+  geom_errorbar(data = emmeans_dfsten, aes(x = Timepoint, ymin = lower.CL, ymax = upper.CL), 
+            width = 0.2, color = mycolor,inherit.aes = FALSE) +  # Confidence intervals
+    geom_ribbon(
+  data = emmeans_dfsten,
+  aes(x = as.numeric(Timepoint), ymin = lower.CL, ymax = upper.CL),
+  fill = mycolor,
+  alpha = 0.1,
+  inherit.aes = FALSE
+) +
+  labs(y = "Vaginal Diameter", x = "Months after Radiation") +
+  theme_minimal(base_size = 6)+  
+  scale_y_continuous(limits = c(0, 5))
+  #save plot to file
+ggsave("~/Documents/GitHub/georgia/Manuscript/Figures/vagdiam.svg", height = 2, width = 3)
+
+#PIIO
+ggplot(baseline_cleansten, aes(x = Timepoint, y = stenosis_1)) +
+  geom_point(position = position_jitter(width = 0.2), alpha = 0.5) +  # Raw data points
+  geom_point(data = emmeans_dfsten, aes(x = Timepoint, y = emmean), color = mycolor, size = 3, inherit.aes = FALSE) +  # Emmeans
+  geom_errorbar(data = emmeans_dfsten, aes(x = Timepoint, ymin = lower.CL, ymax = upper.CL), 
+            width = 0.2, color = mycolor, inherit.aes = FALSE) +  # Confidence intervals
+    geom_ribbon(
+  data = emmeans_dfsten,
+  aes(x = as.numeric(Timepoint), ymin = lower.CL, ymax = upper.CL),
+  fill = mycolor,
+  alpha = 0.1,
+  inherit.aes = FALSE
+) +
+  labs(y = "Vaginal Diameter", x = "Months after Radiation") +
+  theme_classic(base_size = 18)+theme_minimal() + 
+  scale_y_continuous(limits = c(0, 5))+ theme(
+    axis.title.x = element_text(size = 18),
+    axis.title.y = element_text(size = 18))
+  #save plot to file
+ggsave("~/Documents/GitHub/georgia/Manuscript/Figures/PIIO DEC 2025/vagdiam.svg", height = 4.29, width = 7.29)
+```
+
+# Correlating Vaginal Length and Vaginal Diameter Plot
+
+```{r}
+#Remove missing values
+baseline_corr <- baseline_2yr %>%
+  filter(!is.na(stenosis_1), !is.na(vag_length_1))
+
+#run model
+modelcorr <- lm(vag_length_1 ~ stenosis_1, 
+              data = baseline_corr)
+summary(modelcorr)
+shapiro.test(residuals(modelcorr))
+
+#model assumptions
+
+#Figure 1c
+ggplot(baseline_corr, aes(x = stenosis_1, y = vag_length_1)) +
+  geom_jitter(width = 0.1, alpha = 0.5,size = 0.5, color = mycolor) +
+  geom_smooth(method = "lm", se = TRUE, color = mycolor) +
+  labs(
+    x = "Vaginal Diameter",
+    y = "Vaginal Length"
+  ) +
+  theme_classic(base_size = 6)+theme_minimal()
+  #save plot to file
+ggsave("~/Documents/GitHub/georgia/Manuscript/Figures/diamlengthcorr.svg", 
+       height = 3, width = 5)
+#PIIO
+ggplot(baseline_corr, aes(x = stenosis_1, y = vag_length_1)) +
+  geom_jitter(width = 0.2, alpha = 0.5, color = mycolor) +
+  geom_smooth(method = "lm", se = TRUE, color = mycolor) +
+  labs(
+    x = "Vaginal Diameter",
+    y = "Vaginal Length"
+  ) +
+  theme_classic(base_size = 18)+theme_minimal()+ theme(
+    axis.title.x = element_text(size = 18),
+    axis.title.y = element_text(size = 18)) 
+  #save plot to file
+ggsave("~/Documents/GitHub/georgia/Manuscript/Figures/PIIO DEC 2025/diamlengthcorr.svg", 
+       height = 4.3, width = 7.3)
+```
+
+# Vaginal Length and Diameter by Recovery Plot
+
+```{r}
+#Remove missing values
+recovery  <- baseline_2yr %>%
+  filter(!is.na(vag_length_1))%>%
+filter(!is.na(recovery))
+
+recovery2 <- baseline_2yr %>%
+  filter(!is.na(stenosis_1))%>%
+filter(!is.na(recovery))
+
+#Figure 1d
+#plot recovery variable for vaginal length
+ggplot(recovery, aes(x = Timepoint_num, y = as.numeric(vag_length_1), group = recovery)) +
+  geom_smooth(method = "loess", span = 0.5, color = mycolor) +
+  facet_wrap(~ recovery, labeller = labeller(recovery = c("0" = "No Recovery", "1" = "Recovered"))) +
+  labs(title = "Vaginal Diameter Over Time by Recovery",
+       x = "Months after Radiation",
+       y = "Vaginal Diameter") +
+  theme_minimal(base_size = 6)
+
+#save plot to file
+ggsave("~/Documents/GitHub/georgia/Manuscript/Figures/vaglengthbyrecovery.svg", height = 2, width = 3)
+
+#PIIO
+ggplot(recovery, aes(x = Timepoint_num, y = as.numeric(vag_length_1), group = recovery)) +
+  geom_smooth(method = "loess", span = 0.5, color = mycolor) +
+  facet_wrap(~ recovery, labeller = labeller(recovery = c("0" = "No Recovery", "1" = "Recovered"))) +
+  labs(title = "Vaginal Diameter Over Time by Recovery",
+       x = "Months after Radiation",
+       y = "Vaginal Diameter") +
+  theme_minimal(base_size = 18)
+
+#save plot to file
+ggsave("~/Documents/GitHub/georgia/Manuscript/Figures/PIIO DEC 2025/vaglengthbyrecovery.svg", height = 4.3, width = 7.3)
+
+#Figure 1e
+#plot recovery variable for vaginal diameter
+ggplot(recovery2, aes(x = Timepoint_num, y = as.numeric(stenosis_1), group = recovery)) +
+  geom_smooth(method = "loess", span = 0.5, color = mycolor) +
+  facet_wrap(~ recovery, labeller = labeller(recovery = c("0" = "No Recovery", "1" = "Recovered"))) +
+  labs(title = "Vaginal Diameter Over Time by Recovery",
+       x = "Months after Radiation",
+       y = "Vaginal Diameter") +
+  theme_minimal(base_size = 6)
+
+#save plot to file
+ggsave("~/Documents/GitHub/georgia/Manuscript/Figures/vagdiambyrecovery.svg", height = 2, width = 3)
+```

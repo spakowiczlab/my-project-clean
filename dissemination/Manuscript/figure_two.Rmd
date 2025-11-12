@@ -1,0 +1,1144 @@
+---
+title: "Figure 2"
+author: "Julia Zalewski"
+date: "10/19/2025"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+
+library(tidyverse)
+library(lme4)
+library(lmerTest)
+library(dplyr)
+library(ggplot2)
+library(nlme)
+library(emmeans)
+library(data.table)
+library(viridis)
+setwd("~/Documents/GitHub/georgia/processing/data")
+```
+
+#Visualizing Total FSFI and Subscores
+```{r}
+#load data
+baseline_2yr <- 
+  readRDS("~/Documents/GitHub/georgia/processing/data/ClinicalProcessing05OCT2025JAZ.RDS")
+baseline_2yr   <- baseline_2yr%>%
+  filter(`Event Name` != "Enrollment and Data Collection")
+baseline_2yr$activity_status <- factor(baseline_2yr$activity_status, 
+                                          levels = c("Not Active", "Active"))
+
+#Summarize all fsfi visually 
+fsfi.cleaned %>% ggplot(aes(x=Timepoint_num, y=fsfi_total)) + geom_jitter(width = .1) + theme_bw()
+ggsave("fsfitotalsum.jpg")
+
+fsfi.cleaned %>% ggplot(aes(x=Timepoint_num, y=fsfi_desire)) + geom_jitter(width = .1) + theme_bw()
+ggsave("fsfidesiresum.jpg")
+
+fsfi.cleaned %>% ggplot(aes(x=Timepoint_num, y=fsfi_arousal)) + geom_jitter(width = .1) + theme_bw()
+ggsave("fsfiarousalsum.jpg")
+
+fsfi.cleaned %>% ggplot(aes(x=Timepoint_num, y=fsfi_lubrication)) + geom_jitter(width = .1) + theme_bw()
+ggsave("fsfilubricationsum.jpg")
+
+fsfi.cleaned %>% ggplot(aes(x=Timepoint_num, y=fsfi_orgasm)) + geom_jitter(width = .1) + theme_bw()
+ggsave("fsfiorgasmsum.jpg")
+
+fsfi.cleaned %>% ggplot(aes(x=Timepoint_num, y=fsfi_satisfaction)) + geom_jitter(width = .1) + theme_bw()
+ggsave("fsfisatisfactionsum.jpg")
+
+fsfi.cleaned %>% ggplot(aes(x=Timepoint_num, y=fsfi_pain)) + geom_jitter(width = .1) + theme_bw()
+ggsave("fsfipainsum.jpg")
+```
+
+#Total FSFI Over Time
+```{r}
+model1frs <- lmer(fsfi_total ~ Timepoint_num + (Timepoint_num | `Study ID`), 
+              data = baseline_2yr)
+
+fsfi_total <- summary(model1frs)
+
+# Convert fixed effects (coefficients) to a data.frame
+fsfi_total_df <- as.data.frame(coef(summary(model1frs)))
+
+# Save to CSV
+fwrite(fsfi_total_df, "~/Documents/GitHub/georgia/Manuscript/Data/fsfitotal_conttimecoefficients.csv")
+file.exists("~/Documents/GitHub/georgia/Manuscript/Data/fsfitotal_conttimecoefficients.csv")
+
+#sexual activity interaction term 
+modeltotalrssa <- lmer(fsfi_total ~ Timepoint_num + 
+                                Timepoint_num*activity_status
+                    +(Timepoint_num | `Study ID`), 
+              data = baseline_2yr)
+
+fsfi_totalsa <- summary(modeltotalrssa) 
+
+# Convert fixed effects (coefficients) to a data.frame
+fsfi_totalsa_df <- as.data.frame(coef(summary(modeltotalrssa)))
+
+# Save to CSV
+fwrite(fsfi_totalsa_df, "~/Documents/GitHub/georgia/Manuscript/Data/fsfitotalsa_conttimecoefficients.csv")
+file.exists("~/Documents/GitHub/georgia/Manuscript/Data/fsfitotalsa_conttimecoefficients.csv")
+
+#fsfi contrasts
+baseline_2yr <- baseline_2yr %>%
+  rename(Timepoint = `Event Name`)
+baseline_2yr <- baseline_2yr %>%
+  rename(studyid = `Study ID`)
+baseline_cleantot <- baseline_2yr %>%
+  filter(!is.na(fsfi_total), !is.na(Timepoint), !is.na(studyid))
+#Unstructured model
+# fitcontot <- gls(fsfi_total ~ factor(Timepoint), data=baseline_cleantot, 
+#             correlation = corSymm(form = ~ 1|studyid), weights = varIdent(form = ~ 1 | Timepoint))
+
+#exchangeable 
+fit_exchangetot <- gls(
+  fsfi_total ~ factor(Timepoint),
+  data = baseline_cleantot,
+  correlation = corCompSymm(form = ~ Timepoint | studyid),
+  weights = varIdent(form = ~ 1 | Timepoint)
+)
+
+#perform likelihood ratio test to assess overall effect of timepoint
+#on fsfi total
+fit_exchange_mlstot <- gls(
+  fsfi_total ~ factor(Timepoint),
+  data = baseline_cleantot,
+  correlation = corCompSymm(form = ~ Timepoint | studyid),
+  weights = varIdent(form = ~ 1 | Timepoint),
+  method = "ML"
+)
+
+fit_null_mlstot <- gls(
+  fsfi_total ~ 1,
+  data = baseline_cleantot,
+  correlation = corCompSymm(form = ~ Timepoint | studyid),
+  weights = varIdent(form = ~ 1 | Timepoint),
+  method = "ML"
+)
+
+anova(fit_null_mlstot, fit_exchange_mlstot)
+
+#try ar1 correlation with exponential covariance matrix
+# fit_exptot <- gls(
+#   fsfi_total ~ factor(Timepoint_num),
+#   data = baseline_cleantot,
+#   correlation = corExp(form = ~ Timepoint_num | studyid),  # exponential correlation
+#   weights = varIdent(form = ~ 1 | Timepoint)
+# )
+# 
+# #AIC
+# AIC(fit_exptot, fit_exchangetot, fitcontot)
+# fit_exptot	15	1593.705		
+# fit_exchangetot	15	1557.491		
+# fitcontot	35	1553.039		
+
+#choose fit_exchange moving forward, simpler model
+summary(fit_exchangetot)
+summary(fit_exchangetot)$tTable
+plot(fit_exchangetot)
+
+emmtot<-(emmeans(fit_exchangetot, ~Timepoint))
+contrast(emmtot, method = "trt.vs.ctrl", ref = 1, adjust = "tukey")
+emmeans_dftot <- as.data.frame(emmtot)
+
+#save .csv
+fwrite(emmeans_dftot, "~/Documents/GitHub/georgia/Manuscript/Data/emmeanstot_results.csv")
+file.exists("~/Documents/GitHub/georgia/Manuscript/Data/emmeanstot_results.csv")
+
+#Figure 2a
+mycolor <- viridis(1, option = "D")  # returns one color from default viridis
+
+ggplot(baseline_cleantot, aes(x = Timepoint, y = fsfi_total)) +
+  geom_point(position = position_jitter(width = 0.1), alpha = 0.5, size = 0.5) +  # Raw data points
+  geom_point(
+    data = emmeans_dftot,
+    aes(x = Timepoint, y = emmean),
+    color = mycolor,
+    size = 2,
+    inherit.aes = FALSE
+  ) +  # Emmeans
+  geom_errorbar(
+    data = emmeans_dftot,
+    aes(x = Timepoint, ymin = lower.CL, ymax = upper.CL),
+    width = 0.2,
+    color = mycolor,
+    inherit.aes = FALSE
+  ) +  # Confidence intervals
+  geom_ribbon(
+    data = emmeans_dftot,
+    aes(x = as.numeric(Timepoint), ymin = lower.CL, ymax = upper.CL),
+    fill = mycolor,
+    alpha = 0.1,
+    inherit.aes = FALSE
+  ) +
+  labs(y = "FSFI Total Score", x = "Months after Radiation") +
+  theme_classic(base_size = 6) +
+  theme_minimal()
+  #save plot to file
+ggsave("~/Documents/GitHub/georgia/Manuscript/Figures/FSFITotal.svg", height = 2, width = 3)
+
+#Plot fsfi total with both lines and data points facted by sexual activity
+# Summarize means
+fsfi_means <- baseline_2yr %>%
+  filter(!is.na(activity_status)) %>%
+  group_by(Timepoint_num, activity_status) %>%
+  summarise(
+    mean_fsfi = mean(fsfi_total, na.rm = TRUE),
+    .groups = "drop"
+  )
+
+# Plot both raw data and means
+fsfi_means <- baseline_2yr %>%
+  filter(!is.na(activity_status)) %>%
+  group_by(Timepoint_num, activity_status) %>%
+  summarise(
+    mean_fsfi = mean(fsfi_total, na.rm = TRUE),
+    .groups = "drop"
+  )
+ggplot() +
+  geom_jitter(
+    data = baseline_2yr %>% filter(!is.na(activity_status)),
+    aes(
+      x = Timepoint_num,
+      y = fsfi_total,
+      color = factor(activity_status)
+    ),
+    width = 0.1,
+    alpha = 0.5,
+    size = 2
+  ) +
+  geom_point(
+    data = fsfi_means,
+    aes(
+      x = Timepoint_num,
+      y = mean_fsfi,
+      color = factor(activity_status)
+    ),
+    size = 2
+  ) +
+  geom_line(
+    data = fsfi_means,
+    aes(
+      x = Timepoint_num,
+      y = mean_fsfi,
+      color = factor(activity_status)
+    ),
+    linewidth = 1
+  ) +
+  scale_color_viridis_d() +  
+  scale_y_continuous(limits = c(0, 35)) +
+  labs(
+    x = "Months after Radiation",
+    y = "FSFI Total Score"
+  ) +
+  theme_classic(base_size = 6) +
+  theme_minimal() +
+  theme(legend.position = "none")
+#save plot to file
+ggsave("~/Documents/GitHub/georgia/Manuscript/Figures/FSFITotalSA.svg", height = 2, width = 3)
+
+#PIIO
+#Figure 2a
+mycolor <- viridis(1, option = "D")  # returns one color from default viridis
+
+ggplot(baseline_cleantot, aes(x = Timepoint, y = fsfi_total)) +
+  geom_point(position = position_jitter(width = 0.2), alpha = 0.5) +  # Raw data points
+  geom_point(
+    data = emmeans_dftot,
+    aes(x = Timepoint, y = emmean),
+    color = mycolor,
+    size = 3,
+    inherit.aes = FALSE
+  ) +  # Emmeans
+  geom_errorbar(
+    data = emmeans_dftot,
+    aes(x = Timepoint, ymin = lower.CL, ymax = upper.CL),
+    width = 0.2,
+    color = mycolor,
+    inherit.aes = FALSE
+  ) +  # Confidence intervals
+  geom_ribbon(
+    data = emmeans_dftot,
+    aes(x = as.numeric(Timepoint), ymin = lower.CL, ymax = upper.CL),
+    fill = mycolor,
+    alpha = 0.1,
+    inherit.aes = FALSE
+  ) +
+  labs(y = "FSFI Total Score", x = "Months after Radiation") +
+  theme_classic(base_size = 18) +
+  theme_minimal() +
+  theme(
+    axis.title.x = element_text(size = 18),
+    axis.title.y = element_text(size = 18)
+  )
+  #save plot to file
+ggsave("~/Documents/GitHub/georgia/Manuscript/Figures/PIIO DEC 2025/FSFITotal.svg", height = 4.3, width = 7.3)
+
+#Plot fsfi total with both lines and data points facted by sexual activity
+# Summarize means
+fsfi_means <- baseline_2yr %>%
+  filter(!is.na(activity_status)) %>%
+  group_by(Timepoint_num, activity_status) %>%
+  summarise(
+    mean_fsfi = mean(fsfi_total, na.rm = TRUE),
+    .groups = "drop"
+  )
+
+# Plot both raw data and means
+fsfi_means <- baseline_2yr %>%
+  filter(!is.na(activity_status)) %>%
+  group_by(Timepoint_num, activity_status) %>%
+  summarise(
+    mean_fsfi = mean(fsfi_total, na.rm = TRUE),
+    .groups = "drop"
+  )
+ggplot() +
+  geom_point(
+    data = baseline_2yr %>% filter(!is.na(activity_status)),
+    aes(
+      x = Timepoint_num,
+      y = fsfi_total,
+      color = factor(activity_status)
+    ), position = position_jitter(width = 0.2), alpha = 0.5,
+    size = 3
+  ) +
+  geom_point(
+    data = fsfi_means,
+    aes(
+      x = Timepoint_num,
+      y = mean_fsfi,
+      color = factor(activity_status)
+    ),
+    size = 3
+  ) +
+  geom_line(
+    data = fsfi_means,
+    aes(
+      x = Timepoint_num,
+      y = mean_fsfi,
+      color = factor(activity_status)
+    ),
+    linewidth = 1
+  ) +
+  scale_color_viridis_d() +  
+  scale_y_continuous(limits = c(0, 35)) +
+  labs(
+    x = "Months after Radiation",
+    y = "FSFI Total Score"
+  ) +
+  theme_classic(base_size = 18) +
+  theme_minimal() +
+  theme(
+    legend.position = "none",
+    axis.title.x = element_text(size = 18),
+    axis.title.y = element_text(size = 18)
+  )
+#save plot to file
+ggsave("~/Documents/GitHub/georgia/Manuscript/Figures/PIIO DEC 2025/FSFITotalSA.svg", height = 3.8, width = 5.6)
+```
+
+#FSFI Desire Over Time
+```{r}
+modeldesirers <- lmer(fsfi_desire ~ Timepoint_num + (Timepoint_num | studyid), 
+              data = baseline_2yr)
+summary(modeldesirers)
+
+# Convert fixed effects (coefficients) to a data.frame
+fsfi_des_df <- as.data.frame(coef(summary(modeldesirers)))
+
+# Save to CSV
+fwrite(fsfi_des_df, "~/Documents/GitHub/georgia/Manuscript/Data/fsfides_conttimecoefficients.csv")
+file.exists("~/Documents/GitHub/georgia/Manuscript/Data/fsfides_conttimecoefficients.csv")
+
+#sexual activity interaction term 
+modeldesirerssa <- lmer(fsfi_desire ~ Timepoint_num + 
+                                Timepoint_num*activity_status
+                    +(Timepoint_num | studyid), 
+              data = baseline_2yr)
+summary(modeldesirerssa)
+
+# Convert fixed effects (coefficients) to a data.frame
+fsfi_dessa_df <- as.data.frame(coef(summary(modeldesirerssa)))
+
+# Save to CSV
+fwrite(fsfi_dessa_df, "~/Documents/GitHub/georgia/Manuscript/Data/fsfidessa_conttimecoefficients.csv")
+file.exists("~/Documents/GitHub/georgia/Manuscript/Data/fsfidessa_conttimecoefficients.csv")
+
+#Vaginal length contrasts
+baseline_cleandes <- baseline_2yr %>%
+  filter(!is.na(fsfi_desire), !is.na(Timepoint), !is.na(studyid))
+# #Unstructured model
+# fit1des <- gls(fsfi_desire ~ factor(Timepoint), data=baseline_cleandes, 
+#             correlation = corSymm(form = ~ 1|studyid), weights = varIdent(form = ~ 1 | Timepoint))
+
+#exchangeable 
+fit_exchangedes <- gls(
+  fsfi_desire ~ factor(Timepoint),
+  data = baseline_cleandes,
+  correlation = corCompSymm(form = ~ Timepoint | studyid),
+  weights = varIdent(form = ~ 1 | Timepoint)
+)
+
+#try ar1 correlation with exponential covariance matrix
+# fit_expdes <- gls(
+#   fsfi_desire ~ factor(Timepoint_num),
+#   data = baseline_cleandes,
+#   correlation = corExp(form = ~ Timepoint_num | studyid),  # exponential correlation
+#   weights = varIdent(form = ~ 1 | Timepoint)
+# )
+# 
+# #AIC
+# AIC(fit_expdes, fit_exchangedes, fit1des)
+# fit_expdes	15	777.0364		
+# fit_exchangedes	15	766.9737		
+# fit1des	35	766.8719		
+
+#choose fit_exchange moving forward, lower AIC
+summary(fit_exchangedes)
+summary(fit_exchangedes)$tTable
+plot(fit_exchangedes)
+
+emmdes<-(emmeans(fit_exchangedes, ~Timepoint))
+contrast(emmdes, method = "trt.vs.ctrl", ref = 1, adjust = "tukey")
+emmeans_dfdes <- as.data.frame(emmdes)
+
+#save .csv
+fwrite(emmeans_dfdes, "~/Documents/GitHub/georgia/Manuscript/Data/emmeansdes_results.csv")
+file.exists("~/Documents/GitHub/georgia/Manuscript/Data/emmeansdes_results.csv")
+
+#longitudinal plot fsfi desire
+#facet sexual activity
+# Plot both raw data and means
+fsfides_means <- baseline_2yr %>%
+  filter(!is.na(activity_status)) %>%
+  group_by(Timepoint_num, activity_status) %>%
+  summarise(
+    mean_fsfides = mean(fsfi_desire, na.rm = TRUE),
+    .groups = "drop"
+  )
+ggplot() +
+  geom_point(
+    data = fsfides_means,
+    aes(
+      x = Timepoint_num,
+      y = mean_fsfides,
+      color = factor(activity_status)
+    ),
+    size = 2
+  ) +
+  geom_line(
+    data = fsfides_means,
+    aes(
+      x = Timepoint_num,
+      y = mean_fsfides,
+      color = factor(activity_status)
+    ),
+    linewidth = 1
+  ) +
+  scale_color_viridis_d() +  
+  scale_y_continuous(limits = c(0, 6)) +
+  labs(
+    x = "Months after Radiation",
+    y = "FSFI Desire Score"
+  ) +
+  theme_classic(base_size = 6) +
+  theme_minimal() +
+  theme(
+    legend.position = "none",
+    axis.title.x = element_text(size = 6),
+    axis.title.y = element_text(size = 6)
+  )
+#save plot to file
+ggsave("~/Documents/GitHub/georgia/Manuscript/Figures/FSFIDesSA.svg", height = 2, width = 2)
+
+#PIIO
+ggplot() +
+  geom_point(
+    data = fsfides_means,
+    aes(
+      x = Timepoint_num,
+      y = mean_fsfides,
+      color = factor(activity_status)
+    ),
+    size = 3
+  ) +
+  geom_line(
+    data = fsfides_means,
+    aes(
+      x = Timepoint_num,
+      y = mean_fsfides,
+      color = factor(activity_status)
+    ),
+    linewidth = 1
+  ) +
+  scale_color_viridis_d() +  
+  scale_y_continuous(limits = c(0, 6)) +
+  labs(
+    x = "Months after Radiation",
+    y = "FSFI Desire Score"
+  ) +
+  theme_classic(base_size = 18) +
+  theme_minimal() +
+  theme(
+    legend.position = "none",
+    axis.title.x = element_text(size = 18),
+    axis.title.y = element_text(size = 18)
+  )
+#save plot to file
+ggsave("~/Documents/GitHub/georgia/Manuscript/Figures/PIIO DEC 2025/FSFIDesSA.svg", height = 2.9, width = 2.9)
+```
+
+#FSFI Arousal Over Time
+```{r}
+modelarousalrs <- lmer(fsfi_arousal ~ Timepoint_num + (Timepoint_num | studyid), 
+              data = baseline_2yr)
+summary(modelarousalrs)
+
+#sexual activity interaction term 
+modelarousalrssa <- lmer(fsfi_arousal ~ Timepoint_num + 
+                                Timepoint_num*activity_status
+                    +(Timepoint_num | studyid), 
+              data = baseline_2yr)
+summary(modelarousalrssa)
+
+# Convert fixed effects (coefficients) to a data.frame
+fsfi_ar_df <- as.data.frame(coef(summary(modelarousalrs)))
+fsfi_arsa_df <- as.data.frame(coef(summary(modelarousalrssa)))
+
+# Save to CSV
+fwrite(fsfi_ar_df , "~/Documents/GitHub/georgia/Manuscript/Data/fsfiar_conttimecoefficients.csv")
+file.exists("~/Documents/GitHub/georgia/Manuscript/Data/fsfiar_conttimecoefficients.csv")
+# Save stratified model to CSV
+fwrite(fsfi_arsa_df, "~/Documents/GitHub/georgia/Manuscript/Data/fsfiarsa_conttimecoefficients.csv")
+file.exists("~/Documents/GitHub/georgia/Manuscript/Data/fsfiarsa_conttimecoefficients.csv")
+
+#Vaginal length contrasts
+baseline_cleanar <- baseline_2yr %>%
+  filter(!is.na(fsfi_arousal), !is.na(Timepoint), !is.na(studyid))
+#Unstructured model
+#fit1ar <- gls(fsfi_arousal ~ factor(Timepoint), data=baseline_cleanar, 
+#            correlation = corSymm(form = ~ 1|studyid), weights = varIdent(form = ~ 1 | Timepoint))
+
+#exchangeable 
+fit_exchangear <- gls(
+ fsfi_arousal ~ factor(Timepoint),
+  data = baseline_cleanar,
+  correlation = corCompSymm(form = ~ Timepoint | studyid),
+  weights = varIdent(form = ~ 1 | Timepoint)
+)
+
+#try ar1 correlation with exponential covariance matrix
+# fit_expar <- gls(
+#   fsfi_arousal ~ factor(Timepoint_num),
+#   data = baseline_cleanar,
+#   correlation = corExp(form = ~ Timepoint_num | studyid),  # exponential correlation
+#   weights = varIdent(form = ~ 1 | Timepoint)
+# )
+
+#AIC
+#AIC(fit_expar, fit_exchangear, fit1ar)
+#fit_expar	15	1021.8415		
+#fit_exchangear	15	982.6453		
+#fit1ar	35	991.2979	
+
+#choose fit_exchange moving forward, lower AIC
+summary(fit_exchangear)
+summary(fit_exchangear)$tTable
+plot(fit_exchangear)
+
+emmar<-(emmeans(fit_exchangear, ~Timepoint))
+contrast(emmar, method = "trt.vs.ctrl", ref = 1, adjust = "tukey")
+emmeans_dfar <- as.data.frame(emmar)
+
+#save .csv
+fwrite(emmeans_dfar, "~/Documents/GitHub/georgia/Manuscript/Data/emmeansar_results.csv")
+file.exists("~/Documents/GitHub/georgia/Manuscript/Data/emmeansar_results.csv")
+
+#longitudinal plot fsfi arousal
+#facet sexual activity
+# Plot both raw data and means
+fsfiar_means <- baseline_2yr %>%
+  filter(!is.na(activity_status)) %>%
+  group_by(Timepoint_num, activity_status) %>%
+  summarise(
+    mean_fsfiar = mean(fsfi_arousal, na.rm = TRUE),
+    .groups = "drop"
+  )
+ggplot() +
+  geom_point(
+    data = fsfiar_means,
+    aes(
+      x = Timepoint_num,
+      y = mean_fsfiar,
+      color = factor(activity_status)
+    ),
+    size = 2
+  ) +
+  geom_line(
+    data = fsfiar_means,
+    aes(
+      x = Timepoint_num,
+      y = mean_fsfiar,
+      color = factor(activity_status)
+    ),
+    linewidth = 1
+  ) +
+  scale_color_viridis_d() +  
+  scale_y_continuous(limits = c(0, 6)) +
+  labs(
+    x = "Months after Radiation",
+    y = "FSFI Arousal Score"
+  ) +
+  theme_classic(base_size =6) + theme_minimal()+
+  theme(
+    legend.position = "none",
+    axis.title.x = element_text(size = 6),
+    axis.title.y = element_text(size = 6)
+  )
+ggsave("~/Documents/GitHub/georgia/Manuscript/Figures/FSFIArousalSA.svg", height = 2, width = 2)
+
+#PIIO
+ggplot() +
+  geom_point(
+    data = fsfiar_means,
+    aes(
+      x = Timepoint_num,
+      y = mean_fsfiar,
+      color = factor(activity_status)
+    ),
+    size = 3
+  ) +
+  geom_line(
+    data = fsfiar_means,
+    aes(
+      x = Timepoint_num,
+      y = mean_fsfiar,
+      color = factor(activity_status)
+    ),
+    linewidth = 1
+  ) +
+  scale_color_viridis_d() +  
+  scale_y_continuous(limits = c(0, 6)) +
+  labs(
+    x = "Months after Radiation",
+    y = "FSFI Arousal Score"
+  ) +
+  theme_classic(base_size = 18) +theme_minimal()+
+  theme(
+    legend.position = "none",
+    axis.title.x = element_text(size = 18),
+    axis.title.y = element_text(size = 18)
+  )
+ggsave("~/Documents/GitHub/georgia/Manuscript/Figures/PIIO DEC 2025/FSFIArousalSA.svg", height = 2.9, width = 2.9)
+```
+
+#FSFI Lubrication Over Time
+```{r}
+modellubricationrs <- lmer(fsfi_lubrication ~ Timepoint_num + (Timepoint_num | studyid), 
+              data = baseline_2yr)
+summary(modellubricationrs)
+
+#sexual activity interaction term 
+modellubricationrssa <- lmer(fsfi_lubrication ~ Timepoint_num + 
+                                Timepoint_num*activity_status
+                    +(Timepoint_num | studyid), 
+              data = baseline_2yr)
+summary(modellubricationrssa)
+
+# Convert fixed effects (coefficients) to a data.frame
+fsfi_lu_df <- as.data.frame(coef(summary(modellubricationrs)))
+fsfi_lusa_df <- as.data.frame(coef(summary(modellubricationrssa)))
+
+# Save to CSV
+fwrite(fsfi_lu_df , "~/Documents/GitHub/georgia/Manuscript/Data/fsfilu_conttimecoefficients.csv")
+file.exists("~/Documents/GitHub/georgia/Manuscript/Data/fsfilu_conttimecoefficients.csv")
+# Save stratified model to CSV
+fwrite(fsfi_lusa_df, "~/Documents/GitHub/georgia/Manuscript/Data/fsfilusa_conttimecoefficients.csv")
+file.exists("~/Documents/GitHub/georgia/Manuscript/Data/fsfilusa_conttimecoefficients.csv")
+
+#fsfi lubrication contrasts
+baseline_cleanlub <- baseline_2yr %>%
+  filter(!is.na(fsfi_lubrication), !is.na(Timepoint), !is.na(studyid))
+#Unstructured model
+# fit1lub <- gls(fsfi_lubrication ~ factor(Timepoint), data=baseline_cleanlub, 
+#             correlation = corSymm(form = ~ 1|studyid), weights = varIdent(form = ~ 1 | Timepoint))
+
+#exchangeable 
+fit_exchangelub <- gls(
+  fsfi_lubrication ~ factor(Timepoint),
+  data = baseline_cleanlub,
+  correlation = corCompSymm(form = ~ Timepoint | studyid),
+  weights = varIdent(form = ~ 1 | Timepoint)
+)
+
+#try ar1 correlation with exponential covariance matrix
+# fit_explub <- gls(
+#   fsfi_lubrication ~ factor(Timepoint_num),
+#   data = baseline_cleanlub,
+#   correlation = corExp(form = ~ Timepoint_num | studyid),  # exponential correlation
+#   weights = varIdent(form = ~ 1 | Timepoint)
+# )
+
+#AIC
+# AIC(fit_explub, fit_exchangelub, fit1lub)
+# fit_explub	15	1137.174		
+# fit_exchangelub	15	1081.415		
+# fit1lub	35	1098.408	
+
+#choose fit_exchange moving forward, lower AIC
+summary(fit_exchangelub)
+summary(fit_exchangelub)$tTable
+plot(fit_exchangelub)
+
+emmlub<-(emmeans(fit_exchangelub, ~Timepoint))
+contrast(emmlub, method = "trt.vs.ctrl", ref = 1, adjust = "tukey")
+emmeans_dflub <- as.data.frame(emmlub)
+
+#save .csv
+fwrite(emmeans_dflub, "~/Documents/GitHub/georgia/Manuscript/Data/emmeanslub_results.csv")
+file.exists("~/Documents/GitHub/georgia/Manuscript/Data/emmeanslub_results.csv")
+
+#longitudinal plot fsfi lubrication
+#facet sexual activity
+fsfilub_means <- baseline_2yr %>%
+  filter(!is.na(activity_status)) %>%
+  group_by(Timepoint_num, activity_status) %>%
+  summarise(
+    mean_fsfilub = mean(fsfi_lubrication, na.rm = TRUE),
+    .groups = "drop"
+  )
+ggplot()+
+  geom_point(
+    data = fsfilub_means,
+    aes(
+      x = Timepoint_num,
+      y = mean_fsfilub,
+      color = factor(activity_status)
+    ),
+    size = 2
+  ) +
+  geom_line(
+    data = fsfilub_means,
+    aes(
+      x = Timepoint_num,
+      y = mean_fsfilub,
+      color = factor(activity_status)
+    ),
+    linewidth = 1
+  ) +
+  scale_color_viridis_d() +  
+  scale_y_continuous(limits = c(0, 6)) +
+  labs(
+    x = "Months after Radiation",
+    y = "FSFI Lubrication Score"
+  ) +
+  theme_classic(base_size = 6) + theme_minimal()+
+  theme(
+    legend.position = "none",
+    axis.title.x = element_text(size = 6),
+    axis.title.y = element_text(size = 6)
+  )
+ggsave("~/Documents/GitHub/georgia/Manuscript/Figures/FSFIlubSA.svg", height = 2, width = 2)
+
+#PIIO
+ggplot()+
+  geom_point(
+    data = fsfilub_means,
+    aes(
+      x = Timepoint_num,
+      y = mean_fsfilub,
+      color = factor(activity_status)
+    ),
+    size = 3
+  ) +
+  geom_line(
+    data = fsfilub_means,
+    aes(
+      x = Timepoint_num,
+      y = mean_fsfilub,
+      color = factor(activity_status)
+    ),
+    linewidth = 1
+  ) +
+  scale_color_viridis_d() +  
+  scale_y_continuous(limits = c(0, 6)) +
+  labs(
+    x = "Months after Radiation",
+    y = "FSFI Lubrication Score"
+  ) +
+  theme_classic(base_size =18) + theme_minimal()+
+  theme(
+    legend.position = "none",
+    axis.title.x = element_text(size = 18),
+    axis.title.y = element_text(size = 18)
+  )
+ggsave("~/Documents/GitHub/georgia/Manuscript/Figures/PIIO DEC 2025/FSFIlubSA.svg", height = 2.9, width = 2.9)
+```
+
+#FSFI Orgasm Over Time
+```{r}
+modelorgasmrs <- lmer(fsfi_orgasm ~ Timepoint_num + (Timepoint_num | studyid), 
+              data = baseline_2yr)
+summary(modelorgasmrs)
+
+#sexual activity interaction term 
+modelorgasmrssa <- lmer(fsfi_orgasm ~ Timepoint_num + 
+                                Timepoint_num*activity_status
+                    +(Timepoint_num | studyid), 
+              data = baseline_2yr)
+summary(modelorgasmrssa)
+
+# Convert fixed effects (coefficients) to a data.frame
+fsfi_or_df <- as.data.frame(coef(summary(modelorgasmrs)))
+fsfi_orsa_df <- as.data.frame(coef(summary(modelorgasmrssa)))
+
+# Save to CSV
+fwrite(fsfi_or_df , "~/Documents/GitHub/georgia/Manuscript/Data/fsfior_conttimecoefficients.csv")
+file.exists("~/Documents/GitHub/georgia/Manuscript/Data/fsfior_conttimecoefficients.csv")
+# Save stratified model to CSV
+fwrite(fsfi_orsa_df, "~/Documents/GitHub/georgia/Manuscript/Data/fsfiorsa_conttimecoefficients.csv")
+file.exists("~/Documents/GitHub/georgia/Manuscript/Data/fsfiorsa_conttimecoefficients.csv")
+
+#Vaginal length contrasts
+baseline_cleanor <- baseline_2yr %>%
+  filter(!is.na(fsfi_orgasm), !is.na(Timepoint), !is.na(studyid))
+# #Unstructured model
+# fit1or <- gls(fsfi_orgasm ~ factor(Timepoint), data=baseline_cleanor, 
+#             correlation = corSymm(form = ~ 1|studyid), 
+#             weights = varIdent(form = ~ 1 | Timepoint))
+#Model does not converge
+
+#exchangeable 
+fit_exchangeor <- gls(
+  fsfi_orgasm ~ factor(Timepoint),
+  data = baseline_cleanor,
+  correlation = corCompSymm(form = ~ Timepoint | studyid),
+  weights = varIdent(form = ~ 1 | Timepoint)
+)
+
+#try ar1 correlation with exponential covariance matrix
+# fit_expor <- gls(
+#   fsfi_orgasm ~ factor(Timepoint_num),
+#   data = baseline_cleanor,
+#   correlation = corExp(form = ~ Timepoint_num | studyid),  # exponential correlation
+#   weights = varIdent(form = ~ 1 | Timepoint)
+# )
+# 
+# #AIC
+# AIC(fit_expor, fit_exchangeor, fit1or)
+# fit_expor	15	1107.337		
+# fit_exchangeor	15	1065.619		
+# fit1or	35	1076.751	
+
+#choose fit_exchange moving forward, lower AIC
+summary(fit_exchangeor)
+summary(fit_exchangeor)$tTable
+plot(fit_exchangeor)
+
+emmor<-(emmeans(fit_exchangeor, ~Timepoint))
+contrast(emmor, method = "trt.vs.ctrl", ref = 1, adjust = "tukey")
+emmeans_dfor <- as.data.frame(emmor)
+
+#save .csv
+fwrite(emmeans_dfor, "~/Documents/GitHub/georgia/Manuscript/Data/emmeansor_results.csv")
+file.exists("~/Documents/GitHub/georgia/Manuscript/Data/emmeansor_results.csv")
+
+#longitudinal plot orgasm
+#facet sexual activity
+fsfior_means <- baseline_2yr %>%
+  filter(!is.na(activity_status)) %>%
+  group_by(Timepoint_num, activity_status) %>%
+  summarise(mean_fsfior = mean(fsfi_orgasm, na.rm = TRUE),
+    .groups = "drop")
+ggplot() + 
+  geom_point(
+    data = fsfior_means,
+    aes(x = Timepoint_num,
+      y = mean_fsfior,
+      color = factor(activity_status)),
+    size = 2) +
+  geom_line(
+    data = fsfior_means,
+    aes(x = Timepoint_num,
+      y = mean_fsfior,
+      color = factor(activity_status)),
+    linewidth = 1) +
+  scale_color_viridis_d() +  
+  scale_y_continuous(limits = c(0, 6)) +
+  labs(x = "Months after Radiation",
+    y = "FSFI Orgasm Score") +
+  theme_classic(base_size = 6) +theme_minimal()+
+  theme(legend.position = "none",
+    axis.title.x = element_text(size = 6),
+    axis.title.y = element_text(size = 6))
+ggsave("~/Documents/GitHub/georgia/Manuscript/Figures/FSFIorSA.svg", height =2, width = 2)
+
+#PIIO
+ggplot() + 
+  geom_point(
+    data = fsfior_means,
+    aes(x = Timepoint_num,
+      y = mean_fsfior,
+      color = factor(activity_status)),
+    size = 3) +
+  geom_line(
+    data = fsfior_means,
+    aes(x = Timepoint_num,
+      y = mean_fsfior,
+      color = factor(activity_status)),
+    linewidth = 1) +
+  scale_color_viridis_d() +  
+  scale_y_continuous(limits = c(0, 6)) +
+  labs(x = "Months after Radiation",
+    y = "FSFI Orgasm Score") +
+  theme_classic(base_size = 18) + theme_minimal()+
+  theme(legend.position = "none",
+    axis.title.x = element_text(size = 18),
+    axis.title.y = element_text(size = 18))
+ggsave("~/Documents/GitHub/georgia/Manuscript/Figures/PIIO DEC 2025/FSFIorSA.svg", height = 2.9, width = 2.9)
+```
+
+#FSFI Satisfaction Over Time
+```{r}
+modelsatisfactionrs <- lmer(fsfi_satisfaction ~ Timepoint_num + (Timepoint_num | studyid), 
+              data = baseline_2yr)
+summary(modelsatisfactionrs)
+
+#sexual activity interaction term 
+modelsatisfactionrssa <- lmer(fsfi_satisfaction ~ Timepoint_num + Timepoint_num*activity_status
+                    +(Timepoint_num | studyid), 
+              data = baseline_2yr)
+summary(modelsatisfactionrssa)
+
+# Convert fixed effects (coefficients) to a data.frame
+fsfi_sat_df <- as.data.frame(coef(summary(modelsatisfactionrs)))
+fsfi_satsa_df <- as.data.frame(coef(summary(modelsatisfactionrssa)))
+
+# Save to CSV
+fwrite(fsfi_sat_df , "~/Documents/GitHub/georgia/Manuscript/Data/fsfisat_conttimecoefficients.csv")
+file.exists("~/Documents/GitHub/georgia/Manuscript/Data/fsfisat_conttimecoefficients.csv")
+# Save stratified model to CSV
+fwrite(fsfi_satsa_df, "~/Documents/GitHub/georgia/Manuscript/Data/fsfisatsa_conttimecoefficients.csv")
+file.exists("~/Documents/GitHub/georgia/Manuscript/Data/fsfisatsa_conttimecoefficients.csv")
+
+#Vaginal length contrasts
+baseline_cleansat <- baseline_2yr %>%
+  filter(!is.na(fsfi_satisfaction), !is.na(Timepoint), !is.na(studyid))
+# #Unstructured model
+# fit1sat <- gls(fsfi_satisfaction ~ factor(Timepoint), data=baseline_cleansat, 
+#             correlation = corSymm(form = ~ 1|studyid), weights = varIdent(form = ~ 1 | Timepoint))
+#Model does not converge
+
+#exchangeable 
+fit_exchangesat <- gls(
+  fsfi_satisfaction ~ factor(Timepoint),
+  data = baseline_cleansat,
+  correlation = corCompSymm(form = ~ Timepoint | studyid),
+  weights = varIdent(form = ~ 1 | Timepoint)
+)
+
+#try ar1 correlation with exponential covariance matrix
+# fit_expsat <- gls(
+#   fsfi_satisfaction ~ factor(Timepoint_num),
+#   data = baseline_cleansat,
+#   correlation = corExp(form = ~ Timepoint_num | studyid),  # exponential correlation
+#   weights = varIdent(form = ~ 1 | Timepoint)
+# )
+
+#AIC
+# AIC(fit_expsat, fit_exchangesat, fit1sat)
+# fit_expsat	15	905.3451		
+# fit_exchangesat	15	863.7014		
+# fit1sat	35	864.9295	
+
+#choose fit_exchange moving forward, lower AIC
+summary(fit_exchangesat)
+summary(fit_exchangesat)$tTable
+plot(fit_exchangesat)
+
+emmsat<-(emmeans(fit_exchangesat, ~Timepoint))
+contrast(emmsat, method = "trt.vs.ctrl", ref = 1, adjust = "tukey")
+emmeans_dfsat <- as.data.frame(emmsat)
+
+#save .csv
+fwrite(emmeans_dfsat, "~/Documents/GitHub/georgia/Manuscript/Data/emmeanssat_results.csv")
+file.exists("~/Documents/GitHub/georgia/Manuscript/Data/emmeanssat_results.csv")
+
+#longitudinal plot satisfaction
+#facet sexual activity
+fsfisat_means <- baseline_2yr %>%
+  filter(!is.na(activity_status)) %>%
+  group_by(Timepoint_num, activity_status) %>%
+  summarise(mean_fsfisat = mean(fsfi_satisfaction, na.rm = TRUE),
+    .groups = "drop")
+ggplot() +
+  geom_point(
+    data = fsfisat_means,
+    aes(x = Timepoint_num,
+      y = mean_fsfisat,
+      color = factor(activity_status)),
+    size = 2) +
+  geom_line(
+    data = fsfisat_means,
+    aes(x = Timepoint_num,
+      y = mean_fsfisat,
+      color = factor(activity_status)),
+    linewidth = 1) +
+  scale_color_viridis_d() +  
+  scale_y_continuous(limits = c(0, 6)) +
+  labs(x = "Months after Radiation",
+    y = "FSFI Satisfaction Score") +
+  theme_classic(base_size = 6) + theme_minimal()+
+  theme(legend.position = "none",
+    axis.title.x = element_text(size = 6),
+    axis.title.y = element_text(size = 6))
+ggsave("~/Documents/GitHub/georgia/Manuscript/Figures/FSFIsatSA.svg", height = 2, width = 2)
+
+#PIIO
+ggplot() +
+  geom_point(
+    data = fsfisat_means,
+    aes(x = Timepoint_num,
+      y = mean_fsfisat,
+      color = factor(activity_status)),
+    size = 3) +
+  geom_line(
+    data = fsfisat_means,
+    aes(x = Timepoint_num,
+      y = mean_fsfisat,
+      color = factor(activity_status)),
+    linewidth = 1) +
+  scale_color_viridis_d() +  
+  scale_y_continuous(limits = c(0, 6)) +
+  labs(x = "Months after Radiation",
+    y = "FSFI Satisfaction Score") +
+  theme_classic(base_size = 18) + theme_minimal()+
+  theme(legend.position = "none",
+    axis.title.x = element_text(size = 18),
+    axis.title.y = element_text(size = 18))
+ggsave("~/Documents/GitHub/georgia/Manuscript/Figures/PIIO DEC 2025/FSFIsatSA.svg", height = 2.9, width = 2.9)
+```
+
+#FSFI Pain Over Time
+```{r}
+modelpainrs <- lmer(fsfi_pain ~ Timepoint_num + (Timepoint_num | studyid), 
+              data = baseline_2yr)
+summary(modelpainrs)
+
+#sexual activity interaction term 
+modelpainrssa <- lmer(fsfi_pain ~ Timepoint_num + Timepoint_num*activity_status
+                    +(Timepoint_num | studyid), 
+              data = baseline_2yr)
+summary(modelpainrssa)
+
+# Convert fixed effects (coefficients) to a data.frame
+fsfi_pain_df <- as.data.frame(coef(summary(modelpainrs)))
+fsfi_painsa_df <- as.data.frame(coef(summary(modelpainrssa)))
+
+# Save to CSV
+fwrite(fsfi_pain_df , "~/Documents/GitHub/georgia/Manuscript/Data/fsfipain_conttimecoefficients.csv")
+file.exists("~/Documents/GitHub/georgia/Manuscript/Data/fsfipain_conttimecoefficients.csv")
+# Save stratified model to CSV
+fwrite(fsfi_painsa_df, "~/Documents/GitHub/georgia/Manuscript/Data/fsfipainsa_conttimecoefficients.csv")
+file.exists("~/Documents/GitHub/georgia/Manuscript/Data/fsfipainsa_conttimecoefficients.csv")
+
+#Vaginal length contrasts
+baseline_cleanpain <- baseline_2yr %>%
+  filter(!is.na(fsfi_pain), !is.na(Timepoint), !is.na(studyid))
+#Unstructured model
+# fit1pain <- gls(fsfi_pain ~ factor(Timepoint), data=baseline_cleanpain, 
+#             correlation = corSymm(form = ~ 1|studyid), 
+            # weights = varIdent(form = ~ 1 | Timepoint))
+
+#exchangeable 
+fit_exchangepain <- gls(
+  fsfi_pain ~ factor(Timepoint),
+  data = baseline_cleanpain,
+  correlation = corCompSymm(form = ~ Timepoint | studyid),
+  weights = varIdent(form = ~ 1 | Timepoint)
+)
+
+#try ar1 correlation with exponential covariance matrix
+# fit_exppain <- gls(
+#   fsfi_pain ~ factor(Timepoint_num),
+#   data = baseline_cleanpain,
+#   correlation = corExp(form = ~ Timepoint_num | studyid),  # exponential correlation
+#   weights = varIdent(form = ~ 1 | Timepoint)
+# )
+
+#AIC
+# AIC(fit_exppain, fit_exchangepain, fit1pain)
+# fit_exppain	15	1079.734		
+# fit_exchangepain	15	1034.577		
+# fit1pain	35	1040.648	
+
+#choose fit_exchange moving forward, lower AIC
+summary(fit_exchangepain)
+summary(fit_exchangepain)$tTable
+plot(fit_exchangepain)
+
+emmpain<-(emmeans(fit_exchangepain, ~Timepoint))
+contrast(emmpain, method = "trt.vs.ctrl", ref = 1, adjust = "tukey")
+emmeans_dfpain <- as.data.frame(emmpain)
+
+#save .csv
+fwrite(emmeans_dfpain, "~/Documents/GitHub/georgia/Manuscript/Data/emmeanspain_results.csv")
+file.exists("~/Documents/GitHub/georgia/Manuscript/Data/emmeanspain_results.csv")
+
+#longitudinal plot pain
+#facet sexual activity
+fsfipain_means <- baseline_2yr %>%
+  filter(!is.na(activity_status)) %>%
+  group_by(Timepoint_num, activity_status) %>%
+  summarise(mean_fsfipain = mean(fsfi_pain, na.rm = TRUE),
+    .groups = "drop")
+ggplot() +
+  geom_point(
+    data = fsfipain_means,
+    aes(x = Timepoint_num,
+      y = mean_fsfipain,
+      color = factor(activity_status)),
+    size = 2) +
+  geom_line(
+    data = fsfipain_means,
+    aes(x = Timepoint_num,
+      y = mean_fsfipain,
+      color = factor(activity_status)),
+    linewidth = 1) +
+  scale_color_viridis_d() +  
+  scale_y_continuous(limits = c(0, 6)) +
+  labs(x = "Months after Radiation",
+    y = "FSFI Pain Score") +
+  theme_classic(base_size = 6) + theme_minimal()+
+  theme(legend.position = "none",
+    axis.title.x = element_text(size = 6),
+    axis.title.y = element_text(size = 6))
+ggsave("~/Documents/GitHub/georgia/Manuscript/Figures/FSFIpainSA.svg", height = 2, width = 2)
+
+#PIIO
+ggplot() +
+  geom_point(
+    data = fsfipain_means,
+    aes(x = Timepoint_num,
+      y = mean_fsfipain,
+      color = factor(activity_status)),
+    size = 3) +
+  geom_line(
+    data = fsfipain_means,
+    aes(x = Timepoint_num,
+      y = mean_fsfipain,
+      color = factor(activity_status)),
+    linewidth = 1) +
+  scale_color_viridis_d() +  
+  scale_y_continuous(limits = c(0, 6)) +
+  labs(x = "Months after Radiation",
+    y = "FSFI Pain Score") +
+  theme_classic(base_size = 18) + theme_minimal()+
+  theme(legend.position = "none",
+    axis.title.x = element_text(size = 18),
+    axis.title.y = element_text(size = 18))
+ggsave("~/Documents/GitHub/georgia/Manuscript/Figures/PIIO DEC 2025/FSFIpainSA.svg", height = 2.9, width = 2.9)
+```

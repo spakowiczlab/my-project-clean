@@ -1,0 +1,220 @@
+---
+title: "Matching georgia run 1 RNAseq files and samples"
+author: "Dan Spakowicz"
+date: "5/25/2022"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+
+library(tidyverse)
+```
+
+Copy from `georgia_samples.xlsx` provided by Nye.
+
+```{r}
+# This should be adjusted to read in Nye's file
+
+box1 <- c("G001 210122.2  (1)	G002 210129.2 (2)	G004 210203.2 (3)	G005 210211.2 (5)	G006 210219.2 (6)	G007 210225.2 (7)	G011 210331.2 (9)	G009 210331.2 (10)")
+
+box2 <- c("G003 210203.2 (4)	G008 210226.2 (8)	G010 210409.2 (11)	G002 210414.2 (12)	G001 210415.2 (13)	G012 210416.2 (14)	G003 210422.2 (15)	G014 210429.2 (16)	G015 210505.2 (17)
+G005 210507.2 (18)	G006 210521.2 (19)	G007 210527.2 (20)	G009 210528.1 (21)	G011 210528.2 (22)	G013 210616.2 (23)	G016 210616.2 (24)	G017 210707.2 (25)	G012 210714.2 (26)
+G018 210715.2 (27)	G010 210715.2 (28)	G015 210802.2 (29)	G014 210805.2 (30)	G020 210805.2 (31)	G019 210806.2 (32)	G013 210818.2 (33)	G006 210826.2 (34)	G021 210826.2 (35)
+G022 210826.2 (36)	G011 210901.2 (37)	G023 210910.2 (38)	G001 211013.2 (39)	G009 211025.2 (40)	G024 211025.2 (41)	G025 211110.2 (42)	G007 211110.2 (43)	G006 211110.2 (44)
+G018 211110.2 (45)	G005 211124.2 (46)	G020 211124.2 (47)	G026 211124.2 (48)	G027 211207.2 (49)	G006 211207.2 (50)	G030 211207.2 (51)	G029 211222.2 (52)	G023 210120.2 (53)
+G032 210120.2 (54)	G031 210120.2 (55)	G033 210120.2 (56)	G024 210120.2 (57)	G035 220131.2 (58)	G036 220131.2 (59)	G028 220131.2 (60)	G026 220131.2 (61)	G037 220131.2 (62)")
+
+boxes <- list(box1, box2)
+```
+
+Convert to single variable in data frame
+```{r}
+df <- 
+  lapply(boxes, function(x) str_split(x, pattern = "\t|\n")) %>%
+  unlist %>%
+  data.frame(submitted = .) %>%
+  filter(!grepl("^$", submitted)) %>%
+  mutate(submitted = str_trim(string = submitted, side = c("both")))
+
+head(df)
+```
+
+Clean and reformat
+```{r}
+cl.df <- 
+  df %>%
+  separate(submitted, sep = " +", into = c("ptID", "processed.date", "subNum")) %>%
+  mutate(processed.date = gsub("\\.2*", "", processed.date),
+         processed.date = as.Date(processed.date, format = "%y%m%d")) %>%
+  mutate(subNum = gsub("\\((\\d+)\\)", "\\1", subNum),
+         subNum = as.numeric(subNum)) %>%
+  arrange(ptID, processed.date)
+
+head(cl.df)
+```
+
+Sequencing files
+```{r}
+s1 <- c("-rw-r--r-- 1 lyz9928 PAS1479 568M May 20 11:27 DSpakowicz001_1_105_S1_1.fastq
+-rw-r--r-- 1 lyz9928 PAS1479 581M May 20 11:27 DSpakowicz001_1_105_S1_2.fastq
+-rw-r--r-- 1 lyz9928 PAS1479 3.6G May 20 11:30 DSpakowicz001_2_105_S2_1.fastq
+-rw-r--r-- 1 lyz9928 PAS1479 3.6G May 20 11:30 DSpakowicz001_2_105_S2_2.fastq
+-rw-r--r-- 1 lyz9928 PAS1479 881M May 20 11:25 DSpakowicz001_3_105_S3_1.fastq
+-rw-r--r-- 1 lyz9928 PAS1479 888M May 20 11:25 DSpakowicz001_3_105_S3_2.fastq
+-rw-r--r-- 1 lyz9928 PAS1479  76M May 20 11:20 DSpakowicz001_32_105_S9_1.fastq
+-rw-r--r-- 1 lyz9928 PAS1479  79M May 20 11:20 DSpakowicz001_32_105_S9_2.fastq
+-rw-r--r-- 1 lyz9928 PAS1479 210M May 20 11:29 DSpakowicz001_33_105_S10_1.fastq
+-rw-r--r-- 1 lyz9928 PAS1479 234M May 20 11:29 DSpakowicz001_33_105_S10_2.fastq
+-rw-r--r-- 1 lyz9928 PAS1479 117M May 20 11:23 DSpakowicz001_34_105_S11_1.fastq
+-rw-r--r-- 1 lyz9928 PAS1479 126M May 20 11:23 DSpakowicz001_34_105_S11_2.fastq
+-rw-r--r-- 1 lyz9928 PAS1479 1.2G May 20 11:37 DSpakowicz001_35_105_S12_1.fastq
+-rw-r--r-- 1 lyz9928 PAS1479 1.2G May 20 11:37 DSpakowicz001_35_105_S12_2.fastq
+-rw-r--r-- 1 lyz9928 PAS1479 128M May 20 11:14 DSpakowicz001_36_105_S13_1.fastq
+-rw-r--r-- 1 lyz9928 PAS1479 128M May 20 11:14 DSpakowicz001_36_105_S13_2.fastq
+-rw-r--r-- 1 lyz9928 PAS1479 137M May 20 11:19 DSpakowicz001_37_105_S14_1.fastq
+-rw-r--r-- 1 lyz9928 PAS1479 145M May 20 11:19 DSpakowicz001_37_105_S14_2.fastq
+-rw-r--r-- 1 lyz9928 PAS1479 565M May 20 11:27 DSpakowicz001_38_105_S15_1.fastq
+-rw-r--r-- 1 lyz9928 PAS1479 571M May 20 11:27 DSpakowicz001_38_105_S15_2.fastq
+-rw-r--r-- 1 lyz9928 PAS1479 447M May 20 11:23 DSpakowicz001_39_105_S16_1.fastq
+-rw-r--r-- 1 lyz9928 PAS1479 448M May 20 11:23 DSpakowicz001_39_105_S16_2.fastq
+-rw-r--r-- 1 lyz9928 PAS1479 2.2G May 20 11:49 DSpakowicz001_40_105_S17_1.fastq
+-rw-r--r-- 1 lyz9928 PAS1479 2.2G May 20 11:49 DSpakowicz001_40_105_S17_2.fastq
+-rw-r--r-- 1 lyz9928 PAS1479 767M May 20 11:35 DSpakowicz001_4_105_S4_1.fastq
+-rw-r--r-- 1 lyz9928 PAS1479 777M May 20 11:35 DSpakowicz001_4_105_S4_2.fastq
+-rw-r--r-- 1 lyz9928 PAS1479 1.7G May 20 11:45 DSpakowicz001_41_105_S18_1.fastq
+-rw-r--r-- 1 lyz9928 PAS1479 1.7G May 20 11:45 DSpakowicz001_41_105_S18_2.fastq
+-rw-r--r-- 1 lyz9928 PAS1479 1.5G May 20 11:39 DSpakowicz001_42_105_S19_1.fastq
+-rw-r--r-- 1 lyz9928 PAS1479 1.5G May 20 11:39 DSpakowicz001_42_105_S19_2.fastq
+-rw-r--r-- 1 lyz9928 PAS1479 263M May 20 11:46 DSpakowicz001_43_105_S20_1.fastq
+-rw-r--r-- 1 lyz9928 PAS1479 282M May 20 11:46 DSpakowicz001_43_105_S20_2.fastq
+-rw-r--r-- 1 lyz9928 PAS1479 108M May 20 11:35 DSpakowicz001_44_105_S21_1.fastq
+-rw-r--r-- 1 lyz9928 PAS1479 111M May 20 11:35 DSpakowicz001_44_105_S21_2.fastq
+-rw-r--r-- 1 lyz9928 PAS1479 1.1G May 20 11:41 DSpakowicz001_45_105_S22_1.fastq
+-rw-r--r-- 1 lyz9928 PAS1479 1.1G May 20 11:41 DSpakowicz001_45_105_S22_2.fastq
+-rw-r--r-- 1 lyz9928 PAS1479 159M May 20 11:46 DSpakowicz001_46_105_S23_1.fastq
+-rw-r--r-- 1 lyz9928 PAS1479 170M May 20 11:46 DSpakowicz001_46_105_S23_2.fastq
+-rw-r--r-- 1 lyz9928 PAS1479  20M May 20 11:30 DSpakowicz001_47_105_S24_1.fastq
+-rw-r--r-- 1 lyz9928 PAS1479  21M May 20 11:30 DSpakowicz001_47_105_S24_2.fastq
+-rw-r--r-- 1 lyz9928 PAS1479 352M May 20 11:44 DSpakowicz001_48_105_S25_1.fastq
+-rw-r--r-- 1 lyz9928 PAS1479 358M May 20 11:44 DSpakowicz001_48_105_S25_2.fastq
+-rw-r--r-- 1 lyz9928 PAS1479 115M May 20 11:44 DSpakowicz001_49_105_S26_1.fastq
+-rw-r--r-- 1 lyz9928 PAS1479 118M May 20 11:44 DSpakowicz001_49_105_S26_2.fastq
+-rw-r--r-- 1 lyz9928 PAS1479 1.4G May 20 11:52 DSpakowicz001_50_105_S27_1.fastq
+-rw-r--r-- 1 lyz9928 PAS1479 1.4G May 20 11:52 DSpakowicz001_50_105_S27_2.fastq
+-rw-r--r-- 1 lyz9928 PAS1479 233M May 20 11:54 DSpakowicz001_5_105_S5_1.fastq
+-rw-r--r-- 1 lyz9928 PAS1479 244M May 20 11:54 DSpakowicz001_5_105_S5_2.fastq
+-rw-r--r-- 1 lyz9928 PAS1479  99M May 20 11:57 DSpakowicz001_51_105_S28_1.fastq
+-rw-r--r-- 1 lyz9928 PAS1479 101M May 20 11:57 DSpakowicz001_51_105_S28_2.fastq
+-rw-r--r-- 1 lyz9928 PAS1479 134M May 20 11:47 DSpakowicz001_52_105_S29_1.fastq
+-rw-r--r-- 1 lyz9928 PAS1479 148M May 20 11:47 DSpakowicz001_52_105_S29_2.fastq
+-rw-r--r-- 1 lyz9928 PAS1479 771M May 20 11:46 DSpakowicz001_53_105_S30_1.fastq
+-rw-r--r-- 1 lyz9928 PAS1479 771M May 20 11:46 DSpakowicz001_53_105_S30_2.fastq
+-rw-r--r-- 1 lyz9928 PAS1479 121M May 20 11:51 DSpakowicz001_54_105_S31_1.fastq
+-rw-r--r-- 1 lyz9928 PAS1479 132M May 20 11:51 DSpakowicz001_54_105_S31_2.fastq
+-rw-r--r-- 1 lyz9928 PAS1479  91M May 20 11:37 DSpakowicz001_55_105_S32_1.fastq
+-rw-r--r-- 1 lyz9928 PAS1479  93M May 20 11:37 DSpakowicz001_55_105_S32_2.fastq
+-rw-r--r-- 1 lyz9928 PAS1479 536M May 20 12:00 DSpakowicz001_56_105_S33_1.fastq
+-rw-r--r-- 1 lyz9928 PAS1479 541M May 20 12:00 DSpakowicz001_56_105_S33_2.fastq
+-rw-r--r-- 1 lyz9928 PAS1479 651M May 20 12:06 DSpakowicz001_57_105_S34_1.fastq
+-rw-r--r-- 1 lyz9928 PAS1479 659M May 20 12:06 DSpakowicz001_57_105_S34_2.fastq
+-rw-r--r-- 1 lyz9928 PAS1479 141M May 20 11:57 DSpakowicz001_58_105_S35_1.fastq
+-rw-r--r-- 1 lyz9928 PAS1479 141M May 20 11:57 DSpakowicz001_58_105_S35_2.fastq
+-rw-r--r-- 1 lyz9928 PAS1479  53M May 20 11:42 DSpakowicz001_59_105_S36_1.fastq
+-rw-r--r-- 1 lyz9928 PAS1479  53M May 20 11:42 DSpakowicz001_59_105_S36_2.fastq
+-rw-r--r-- 1 lyz9928 PAS1479 347M May 20 11:52 DSpakowicz001_60_105_S37_1.fastq
+-rw-r--r-- 1 lyz9928 PAS1479 348M May 20 11:52 DSpakowicz001_60_105_S37_2.fastq
+-rw-r--r-- 1 lyz9928 PAS1479  63M May 20 11:46 DSpakowicz001_6_105_S6_1.fastq
+-rw-r--r-- 1 lyz9928 PAS1479  65M May 20 11:46 DSpakowicz001_6_105_S6_2.fastq
+-rw-r--r-- 1 lyz9928 PAS1479 852M May 20 12:04 DSpakowicz001_61_105_S38_1.fastq
+-rw-r--r-- 1 lyz9928 PAS1479 855M May 20 12:04 DSpakowicz001_61_105_S38_2.fastq
+-rw-r--r-- 1 lyz9928 PAS1479 356M May 20 11:52 DSpakowicz001_62_105_S39_1.fastq
+-rw-r--r-- 1 lyz9928 PAS1479 359M May 20 11:52 DSpakowicz001_62_105_S39_2.fastq
+-rw-r--r-- 1 lyz9928 PAS1479 4.3G May 20 12:23 DSpakowicz001_7_105_S7_1.fastq
+-rw-r--r-- 1 lyz9928 PAS1479 4.3G May 20 12:23 DSpakowicz001_7_105_S7_2.fastq
+-rw-r--r-- 1 lyz9928 PAS1479 149M May 20 11:55 DSpakowicz001_8_105_S8_1.fastq
+-rw-r--r-- 1 lyz9928 PAS1479 154M May 20 11:55 DSpakowicz001_8_105_S8_2.fastq")
+
+s2 <- c("-rw-r--r-- 1 lyz9928 PAS1479  1.7G May 20 11:19 DSpakowicz001_10_104_S2_1.fastq
+-rw-r--r-- 1 lyz9928 PAS1479  1.7G May 20 11:19 DSpakowicz001_10_104_S2_2.fastq
+-rw-r--r-- 1 lyz9928 PAS1479  1.6G May 20 11:38 DSpakowicz001_11_104_S3_1.fastq
+-rw-r--r-- 1 lyz9928 PAS1479  1.6G May 20 11:38 DSpakowicz001_11_104_S3_2.fastq
+-rw-r--r-- 1 lyz9928 PAS1479  686M May 20 11:29 DSpakowicz001_12_104_S4_1.fastq
+-rw-r--r-- 1 lyz9928 PAS1479  691M May 20 11:29 DSpakowicz001_12_104_S4_2.fastq
+-rw-r--r-- 1 lyz9928 PAS1479  362M May 20 11:12 DSpakowicz001_13_104_S5_1.fastq
+-rw-r--r-- 1 lyz9928 PAS1479  364M May 20 11:12 DSpakowicz001_13_104_S5_2.fastq
+-rw-r--r-- 1 lyz9928 PAS1479  645M May 20 11:27 DSpakowicz001_14_104_S6_1.fastq
+-rw-r--r-- 1 lyz9928 PAS1479  649M May 20 11:27 DSpakowicz001_14_104_S6_2.fastq
+-rw-r--r-- 1 lyz9928 PAS1479  654M May 20 11:14 DSpakowicz001_15_104_S7_1.fastq
+-rw-r--r-- 1 lyz9928 PAS1479  653M May 20 11:14 DSpakowicz001_15_104_S7_2.fastq
+-rw-r--r-- 1 lyz9928 PAS1479  5.5G May 20 11:41 DSpakowicz001_16_104_S8_1.fastq
+-rw-r--r-- 1 lyz9928 PAS1479  5.5G May 20 11:41 DSpakowicz001_16_104_S8_2.fastq
+-rw-r--r-- 1 lyz9928 PAS1479 1022M May 20 11:24 DSpakowicz001_17_104_S9_1.fastq
+-rw-r--r-- 1 lyz9928 PAS1479 1020M May 20 11:24 DSpakowicz001_17_104_S9_2.fastq
+-rw-r--r-- 1 lyz9928 PAS1479  3.7G May 20 11:59 DSpakowicz001_18_104_S10_1.fastq
+-rw-r--r-- 1 lyz9928 PAS1479  3.7G May 20 11:59 DSpakowicz001_18_104_S10_2.fastq
+-rw-r--r-- 1 lyz9928 PAS1479  325M May 20 11:13 DSpakowicz001_19_104_S11_1.fastq
+-rw-r--r-- 1 lyz9928 PAS1479  326M May 20 11:13 DSpakowicz001_19_104_S11_2.fastq
+-rw-r--r-- 1 lyz9928 PAS1479   43M May 20 11:12 DSpakowicz001_20_104_S12_1.fastq
+-rw-r--r-- 1 lyz9928 PAS1479   43M May 20 11:12 DSpakowicz001_20_104_S12_2.fastq
+-rw-r--r-- 1 lyz9928 PAS1479  912M May 20 11:19 DSpakowicz001_21_104_S13_1.fastq
+-rw-r--r-- 1 lyz9928 PAS1479  911M May 20 11:19 DSpakowicz001_21_104_S13_2.fastq
+-rw-r--r-- 1 lyz9928 PAS1479  837M May 20 11:30 DSpakowicz001_22_104_S14_1.fastq
+-rw-r--r-- 1 lyz9928 PAS1479  841M May 20 11:30 DSpakowicz001_22_104_S14_2.fastq
+-rw-r--r-- 1 lyz9928 PAS1479  145M May 20 11:15 DSpakowicz001_23_104_S15_1.fastq
+-rw-r--r-- 1 lyz9928 PAS1479  147M May 20 11:15 DSpakowicz001_23_104_S15_2.fastq
+-rw-r--r-- 1 lyz9928 PAS1479  2.8G May 20 11:26 DSpakowicz001_24_104_S16_1.fastq
+-rw-r--r-- 1 lyz9928 PAS1479  2.8G May 20 11:26 DSpakowicz001_24_104_S16_2.fastq
+-rw-r--r-- 1 lyz9928 PAS1479  2.3G May 20 12:04 DSpakowicz001_25_104_S17_1.fastq
+-rw-r--r-- 1 lyz9928 PAS1479  2.3G May 20 12:04 DSpakowicz001_25_104_S17_2.fastq
+-rw-r--r-- 1 lyz9928 PAS1479  461M May 20 11:17 DSpakowicz001_26_104_S18_1.fastq
+-rw-r--r-- 1 lyz9928 PAS1479  462M May 20 11:17 DSpakowicz001_26_104_S18_2.fastq
+-rw-r--r-- 1 lyz9928 PAS1479  349M May 20 11:19 DSpakowicz001_27_104_S19_1.fastq
+-rw-r--r-- 1 lyz9928 PAS1479  349M May 20 11:19 DSpakowicz001_27_104_S19_2.fastq
+-rw-r--r-- 1 lyz9928 PAS1479  283M May 20 11:19 DSpakowicz001_28_104_S20_1.fastq
+-rw-r--r-- 1 lyz9928 PAS1479  284M May 20 11:19 DSpakowicz001_28_104_S20_2.fastq
+-rw-r--r-- 1 lyz9928 PAS1479  3.0G May 20 12:10 DSpakowicz001_29_104_S21_1.fastq
+-rw-r--r-- 1 lyz9928 PAS1479  3.0G May 20 12:10 DSpakowicz001_29_104_S21_2.fastq
+-rw-r--r-- 1 lyz9928 PAS1479  445M May 20 11:17 DSpakowicz001_30_104_S22_1.fastq
+-rw-r--r-- 1 lyz9928 PAS1479  446M May 20 11:17 DSpakowicz001_30_104_S22_2.fastq
+-rw-r--r-- 1 lyz9928 PAS1479  7.5G May 20 11:59 DSpakowicz001_31_104_S23_1.fastq
+-rw-r--r-- 1 lyz9928 PAS1479  7.5G May 20 11:59 DSpakowicz001_31_104_S23_2.fastq
+-rw-r--r-- 1 lyz9928 PAS1479  109M May 20 11:09 DSpakowicz001_9_104_S1_1.fastq
+-rw-r--r-- 1 lyz9928 PAS1479  111M May 20 11:09 DSpakowicz001_9_104_S1_2.fastq")
+
+files <- list(s1, s2)
+```
+
+```{r}
+df.f <- 
+  lapply(files, function(x) str_split(x, pattern = "\n")) %>%
+  unlist %>%
+  gsub(".*(DSpak.*)", "\\1", .) %>%
+  data.frame(file.name = .)
+
+head(df.f)
+```
+
+```{r}
+cl.df.f <- 
+  df.f %>%
+  filter(grepl("_1.fastq", file.name)) %>%
+  mutate(subNum = gsub("DSpakowicz001_(\\d+)_.*", "\\1",file.name),
+         subNum = as.numeric(subNum)) %>%
+  arrange(subNum)
+
+head(cl.df.f)
+```
+
+```{r}
+matched <- 
+  full_join(cl.df, cl.df.f)
+```
+
+```{r}
+write.csv(x = matched, 
+          file = paste0("../data/derived/", 
+                        Sys.Date(), 
+                        "_RNAseq_run1_sample-key.csv"))
+```
+

@@ -1,0 +1,209 @@
+---
+title: "07_CIBERsort"
+author: "Yogita Mehra"
+date: "2025-09-04"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+
+
+library(tidyverse)
+library(dplyr)
+library(readr)
+```
+
+
+
+# read in data
+
+```{r}
+genes_raw <- read.csv("../data/raw/2024-05-23_gene-expression.csv", check.names = FALSE) 
+
+# Check total number of samples (columns)
+n_samples <- ncol(genes) - 1
+print(paste("Total samples:", n_samples))
+```
+
+
+```{r}
+
+
+# 1) Read original file
+# FIRST COLUMN: sample IDs (e.g. DSpakowicz001_1_105_S1)
+# OTHER COLUMNS: genes (DDX11L1, WASH7P, ...)
+dat <- read_csv(
+  "../data/raw/2024-05-23_gene-expression.csv",
+  show_col_types = FALSE
+)
+
+# Make it explicit that first col is samples
+colnames(dat)[1] <- "SampleID"
+
+# 2) Force all gene columns to numeric
+dat <- dat %>%
+  mutate(across(-SampleID, ~ suppressWarnings(as.numeric(.x))))
+
+# Optional: check
+non_num <- sapply(dat[, -1, drop = FALSE], function(x) !is.numeric(x))
+if (any(non_num)) {
+  stop("Some columns are still non-numeric: ",
+       paste(names(dat)[-1][non_num], collapse = ", "))
+}
+
+cat("Starting layout: rows = samples, cols = genes\n")
+cat("Samples:", nrow(dat), " Genes:", ncol(dat) - 1, "\n")
+
+# 3) Convert to matrix with samples as rownames, genes as columns
+dat_mat <- as.data.frame(dat)
+rownames(dat_mat) <- dat_mat$SampleID
+dat_mat$SampleID <- NULL      # rows = samples, cols = genes
+
+# 4) TRANSPOSE -> rows = genes, columns = samples
+dat_t <- t(as.matrix(dat_mat))   # numeric matrix
+
+# 5) Build CIBERSORTx mixture: first col = gene names, rest = samples
+mixture <- data.frame(
+  GeneSymbol = rownames(dat_t),  # genes in column 1
+  dat_t,
+  check.names = FALSE            # keep sample IDs as-is
+)
+
+cat("After transpose: rows = genes, cols = samples\n")
+cat("Genes:", nrow(mixture), " Samples:", ncol(mixture) - 1, "\n")
+
+# 6) Write full mixture file (genes x samples)
+write.table(
+  mixture,
+  file = "../data/mixture_full.txt",
+  sep = "\t",
+  quote = FALSE,
+  row.names = FALSE,
+  col.names = TRUE
+)
+
+# 7) OPTIONAL: split samples into two halves -------------------------
+
+n_samples <- ncol(mixture) - 1
+half_point <- ceiling(n_samples / 2)
+
+sample_idx_1 <- 2:(1 + half_point)
+sample_idx_2 <- (2 + half_point):ncol(mixture)
+
+mixture_part1 <- mixture[, c(1, sample_idx_1)]
+mixture_part2 <- mixture[, c(1, sample_idx_2)]
+
+write.table(
+  mixture_part1,
+  file = "../data/mixture_part1.txt",
+  sep = "\t",
+  quote = FALSE,
+  row.names = FALSE,
+  col.names = TRUE
+)
+
+write.table(
+  mixture_part2,
+  file = "../data/mixture_part2.txt",
+  sep = "\t",
+  quote = FALSE,
+  row.names = FALSE,
+  col.names = TRUE
+)
+
+cat("mixture_part1.txt:", nrow(mixture_part1), "genes x",
+    ncol(mixture_part1) - 1, "samples\n")
+cat("mixture_part2.txt:", nrow(mixture_part2), "genes x",
+    ncol(mixture_part2) - 1, "samples\n")
+
+
+
+```
+
+
+
+
+```{r}
+mix <- read.table(
+  "../data/mixture_full.txt",   # or mixture_part1.txt
+  header = TRUE,
+  sep = "\t",
+  row.names = 1,
+  check.names = FALSE
+)
+
+str(mix)[1]
+dim(mix)
+mix[1:3, 1:5]
+
+# Make sure t() itself is fine
+M <- t(mix)
+dim(M)
+
+```
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+```{r}
+# read LM22 and mixture exactly like CIBERSORTx
+sig <- read.table(
+  "../data/LM22.txt",   # adjust path/name
+  header = TRUE,
+  sep = "\t",
+  row.names = 1,
+  check.names = FALSE
+)
+
+mix <- read.table(
+  "../data/mixture.txt",              # or mixture.txt
+  header = TRUE,
+  sep = "\t",
+  row.names = 1,
+  check.names = FALSE
+)
+
+# Drop duplicated gene names (very important!)
+sig <- sig[!duplicated(rownames(sig)), , drop = FALSE]
+mix <- mix[!duplicated(rownames(mix)), , drop = FALSE]
+
+# Keep only common genes
+common_genes <- intersect(rownames(sig), rownames(mix))
+length(common_genes)          # you already saw 504
+
+sig2 <- sig[common_genes, , drop = FALSE]
+mix2 <- mix[common_genes, , drop = FALSE]
+
+dim(sig2)   # should be 504 x 22 (for LM22)
+dim(mix2)   # 504 x N_samples
+
+# Sanity: everything numeric
+sapply(sig2, class)
+sapply(mix2, class)
+
+```
+
+
+
+
+
+
+
+
+
+
+
+

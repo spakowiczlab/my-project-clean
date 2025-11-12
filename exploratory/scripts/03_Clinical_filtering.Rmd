@@ -1,0 +1,151 @@
+---
+title: "01_Clinical_filtering"
+author: "Yogita Mehra"
+date: "2025-06-07"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+
+library(tidyverse)
+```
+
+#Read in Data
+```{r cars}
+clin <- readRDS("../data/clinical_3mics.RDS")
+```
+
+##Filter & clean
+
+```{r}
+clin_filter <- clin %>%
+  select(ptID,
+         sample,
+         Timepoint,
+         vagina_length_clean,
+         stenosis_value_clean) %>%
+  rename(diameter_value_clean = stenosis_value_clean) %>%
+  mutate(
+    vagina_length_clean = na_if(vagina_length_clean, 98),
+    vagina_length_clean = na_if(vagina_length_clean, 97),
+    diameter_value_clean = na_if(diameter_value_clean, 98),
+    diameter_value_clean = na_if(diameter_value_clean, 97)
+  ) %>% 
+  mutate(
+    vagina_length_clean = as.numeric(vagina_length_clean),
+    diameter_value_clean = as.numeric(diameter_value_clean)
+  ) %>% 
+  mutate(Timepoint = factor(
+    Timepoint,
+    levels = c(
+      "Baseline",
+      "1 month",
+      "3 month",
+      "6 month",
+      "12 month",
+      "18 month",
+      "24 month"
+    ) 
+  ))%>%  mutate(Timepoint_num = recode(Timepoint,
+                                "Baseline" = 0,
+                                "1 month" = 1,
+                                "3 month" = 3,
+                                "6 month" = 7, 
+                                "12 month" = 13, 
+                                "18 month" = 19, 
+                                "24 month" = 25))
+```
+
+
+#add in a change variable looking at just last - first timepoint
+#where the last timepoint is the average over 12,18,24 mo
+```{r}
+#make change looking at average over 12-24 months
+#filter to have just 12, 18, 24 mo timepoints
+lasttimepoints <- clin_filter %>% 
+  filter(Timepoint %in% c("12 month", "18 month", "24 month")) %>% 
+  mutate(Timepoint = fct_relevel(Timepoint, "12 month"))
+# Calculate the average
+lasttimepoints <- lasttimepoints %>%
+  group_by(ptID) %>%
+  summarise(
+    meanvaglength = mean(vagina_length_clean, na.rm = TRUE))
+
+#merge average in
+clin_filter<- clin_filter %>%
+  left_join(lasttimepoints, by = c("ptID"))
+#make a new variable that is the change with the average value
+baseline_clin_filter <- 
+  clin_filter %>% 
+  filter(Timepoint %in% c("Baseline"))%>%
+  select(ptID, baseline_vag_length = vagina_length_clean)
+
+clin_filter <- clin_filter %>%
+  left_join(baseline_clin_filter, by = c("ptID")) %>%
+  mutate(
+    changevaglength = meanvaglength - baseline_vag_length)%>%
+  mutate(
+    catvaglength = case_when(
+      is.na(changevaglength) ~ "missing",
+      changevaglength > 0 ~ "increase",
+      changevaglength < 0 ~ "decrease",
+      TRUE ~ "same"))
+
+#count the n of PtID for each category
+count_resultlength <- clin_filter %>%
+filter(!is.na(catvaglength)) %>%
+  group_by(ptID) %>%
+  slice(1) %>%  # Keep one row per patient
+  ungroup() %>%
+  group_by(catvaglength) %>%
+  summarise(
+    count = n(),
+    ptIDs = paste(ptID, collapse = ", ")
+  )
+
+View(count_resultlength)
+
+#create the recovery variable
+clin_filter <- clin_filter %>%
+  mutate(
+    recovery = case_when(
+      catvaglength %in% c("increase", "same") ~ 1,
+      catvaglength == "decrease" ~ 0,
+      TRUE ~ NA_real_  # handles missing or unknown categories
+    )
+  )
+
+clin_filter <- clin_filter %>%
+  select(ptID,
+         sample,
+         Timepoint,Timepoint_num,
+         vagina_length_clean,
+         diameter_value_clean,
+         catvaglength,
+         recovery)
+```
+
+```{r}
+saveRDS(clin_filter, file = "../data/clin_filter&clean_jaz09112025.Rdata")
+```
+
+
+```{r}
+clin_cleaned <- clin_filter %>%
+  group_by(ptID) %>%
+  mutate(
+    has_length_tox = any(vagina_length_clean <= 6, na.rm = TRUE),
+    has_diameter_tox = any(diameter_value_clean <= 2.5, na.rm = TRUE)
+  ) %>%
+  ungroup() %>%
+  mutate(
+    vag_tox_length = ifelse(is.na(vagina_length_clean), NA, vagina_length_clean <= 6),
+    vag_tox_diameter = ifelse(is.na(diameter_value_clean), NA, diameter_value_clean <= 2.5)) %>%
+      select(-has_length_tox, -has_diameter_tox)
+```
+
+```{r}
+saveRDS(clin_cleaned, file = "../data/clin_vag_tox_2025.Rdata")
+```
+

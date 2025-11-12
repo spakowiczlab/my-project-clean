@@ -1,0 +1,1576 @@
+---
+title: "04_AlphaDiversity"
+author: "Yogita Mehra"
+date: "2025-05-24"
+output:
+  pdf_document: default
+  html_document: default
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+
+
+library(tidyverse)
+library(ggforce)
+library(ggplot2)
+library(ROCR)
+library(gdata)
+library(vegan)
+library(readxl)
+library(reshape2)
+library(scales)
+library(lme4)
+library(lmerTest)
+library(broom.mixed)
+library(tibble)
+library(ggpubr)
+library(grid)   # for unit()
+library(rstatix)
+
+```
+
+
+#Read in data
+```{r}
+recov.len <- readRDS("../../exploratory/data/recov_vaglen_2025.Rdata")
+recov.dia <- readRDS("../../exploratory/data/recov_diameter_2025.Rdata")
+mic_rel <- readRDS("../data/micro_species_relabun_2025.Rdata")
+key <- read.csv("../../exploratory/data/derived/2024-11-14_samplekey.csv")
+mic_counts <- readRDS("../data/micro_species_counts_2025.Rdata")
+# clin1 <- readRDS("../../Manuscript/clin.vag.cleaned.RDS")
+```
+
+
+# Prepare numeric matrix
+```{r}
+abund_numeric <- mic_counts %>%  #rel abun already in wider format
+  group_by(sample) %>%
+  summarise(across(where(is.numeric), sum), .groups = "drop") %>%
+  column_to_rownames("sample") %>%
+  as.matrix()
+
+```
+
+
+#Pivot raw counts to wide format
+```{r}
+abund_matrix_counts <- mic_counts %>%
+  mutate(
+    # ensure numeric counts
+    counts  = as.numeric(counts),
+    # handle missing/blank species so names_from is valid
+    species = if_else(is.na(species) | species == "", "Unassigned", species)
+  ) %>%
+  # collapse duplicates first (or use values_fn below)
+  group_by(sample, species) %>%
+  summarise(counts = sum(counts, na.rm = TRUE), .groups = "drop") %>%
+  pivot_wider(
+    names_from  = species,
+    values_from = counts,
+    values_fill = list(counts = 0)   # fill missing combos with 0
+    # If you keep the summarise() above, you don't need values_fn.
+    # If you prefer to skip summarise(), add: values_fn = list(counts = sum)
+  )
+
+
+```
+
+#Convert to matrix
+```{r}
+abund_counts_numeric <- abund_matrix_counts %>%
+  column_to_rownames("sample") %>%
+  as.matrix()
+```
+
+
+# Calculate alpha diversity metrics
+
+```{r}
+shannon <- diversity(abund_counts_numeric, index = "shannon")   #data are integers (counts)
+simpson <- diversity(abund_counts_numeric, index = "simpson")
+fisher <- fisher.alpha(abund_counts_numeric)
+chao1 <- estimateR(abund_counts_numeric)["S.chao1", ] # Chao1 is first row of estimateR()
+
+
+alpha_div_all <- tibble(
+  sample = rownames(abund_counts_numeric),
+  shannon = shannon,
+  simpson = simpson,
+  fisher_alpha = fisher,
+  chao1 = chao1
+)
+```
+
+```{r}
+ad.check <- 
+  alpha_div_all |> 
+  full_join(key)  %>%
+  filter(
+    !str_detect(sample, "_NC"),
+    !str_detect(sample, "_C")
+  )
+```
+
+```{r}
+ad.check %>%
+  pivot_longer(cols = c("chao1", "fisher_alpha", "shannon", "simpson"),
+               names_to = "metric",
+               values_to = "value") %>%
+  filter(!is.na(Timepoint), Timepoint != "NA", Timepoint %in% keep_lvls) %>%
+  mutate(timepoint = factor(Timepoint, levels = keep_lvls)) %>%
+  ggplot(aes(x = timepoint, y = value)) +
+  geom_boxplot() +
+  facet_wrap(~ metric, scales = "free_y") +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1)) +
+  stat_compare_means(method = "anova", label = "p.format")
+
+
+
+```
+
+
+
+## T- test to only Baseline & 12 months
+
+#Baseline & 12 months
+
+
+```{r}
+t.test_data <- ad.check %>%
+  filter(Timepoint %in% c("Baseline", "12 month"))
+
+
+t.test(shannon ~ Timepoint, data = t.test_data)
+t.test(simpson ~ Timepoint, data = t.test_data)
+t.test(fisher_alpha ~ Timepoint, data = t.test_data)
+t.test(chao1 ~ Timepoint, data = t.test_data)
+#recovery length Merge alpha diversity with clinical data
+
+mic_len_recov <- alpha_div_all %>%
+  left_join(recov.len, by = "sample") %>%
+  filter(!grepl("NC", sample))
+
+len_merged <- mic_len_recov %>%
+  distinct(sample, .keep_all = TRUE)
+```
+###Baseline & 18 months
+
+#T-Test
+
+```{r}
+t.test_data <- ad.check %>%
+  filter(Timepoint %in% c("Baseline", "18 month"))
+
+
+t.test(shannon ~ Timepoint, data = t.test_data)
+t.test(simpson ~ Timepoint, data = t.test_data)
+t.test(fisher_alpha ~ Timepoint, data = t.test_data)
+t.test(chao1 ~ Timepoint, data = t.test_data)
+#recovery length Merge alpha diversity with clinical data
+
+mic_len_recov <- alpha_div_all %>%
+  left_join(recov.len, by = "sample") %>%
+  filter(!grepl("NC", sample))
+
+len_merged <- mic_len_recov %>%
+  distinct(sample, .keep_all = TRUE)
+
+```
+
+
+
+
+##All timepoint
+
+##Shannon ##length
+
+```{r}
+keep_lvls <- c("Baseline","1 month","3 month","6 month","12 month","18 month","24 month")
+
+# --- data: Shannon only, ordered timepoints ---
+df_long <- ad.check %>%
+  pivot_longer(
+    c("chao1","fisher_alpha","shannon","simpson"),
+    names_to = "metric",
+    values_to = "value"
+  ) %>%
+  filter(
+    metric == "shannon",
+    !is.na(Timepoint),
+    Timepoint %in% keep_lvls
+  ) %>%
+  mutate(
+    timepoint = factor(Timepoint, levels = keep_lvls)
+  ) %>%
+  droplevels()
+
+# --- plot (Shannon only) ---
+p <- ggplot(df_long, aes(x = timepoint, y = value, fill = timepoint)) +
+  geom_boxplot(
+    width = 0.7,
+    outlier.shape = 16,
+    outlier.size = 1,
+    alpha = 0.95,
+    color = "black"
+  ) +
+  scale_fill_viridis_d(begin = 0.05, end = 0.95, option = "D") +
+  labs(
+    x = NULL,
+    y = "Shannon diversity"
+  ) +
+  theme_classic(base_size = 12) +
+  theme(
+    axis.text.x = element_text(angle = 45, hjust = 1, colour = "black", size = 10),
+    legend.position = "none"
+  ) +
+  # extra headroom if you later add brackets/labels
+  scale_y_continuous(expand = expansion(mult = c(0.02, 0.35))) +
+  coord_cartesian(clip = "off")
+
+
+# keep only Baseline, 12 month, 18 month
+df_shannon <- ad.check %>%
+  filter(Timepoint %in% c("Baseline", "12 month", "18 month")) %>%
+  select(Timepoint, shannon) %>%
+  drop_na()
+
+# pairwise Welch t-tests vs Baseline
+t12  <- t.test(shannon ~ Timepoint,
+               data = df_shannon %>% filter(Timepoint %in% c("Baseline","12 month")),
+               var.equal = FALSE)
+t18  <- t.test(shannon ~ Timepoint,
+               data = df_shannon %>% filter(Timepoint %in% c("Baseline","18 month")),
+               var.equal = FALSE)
+
+cat("Baseline vs 12 month:\n")
+print(t12$p.value)
+cat("\nBaseline vs 18 month:\n")
+print(t18$p.value)
+library(ggplot2)
+
+p <- ggplot(df_long, aes(x = timepoint, y = value, fill = timepoint)) +
+  geom_boxplot(width = 0.7, color = "black", outlier.size = 1) +
+  scale_fill_viridis_d(begin = 0.05, end = 0.95, option = "D") +
+  labs(y = "Shannon diversity", x = NULL) +
+  theme_classic(base_size = 12) +
+  theme(
+    axis.text.x = element_text(angle = 45, hjust = 1),
+    legend.position = "none"
+  )
+
+# --- Add annotations for 12- and 18-month comparisons ---
+p_annot <- p +
+  annotate("text", x = 5,  # position of "12 month" (adjust if needed)
+           y = max(df_long$value, na.rm = TRUE) * 1.05,
+           label = paste0("p = ", signif(t12$p.value, 3)),
+           size = 3.5) +
+  annotate("text", x = 6,  # position of "18 month"
+           y = max(df_long$value, na.rm = TRUE) * 1.15,
+           label = paste0("p = ", signif(t18$p.value, 3)),
+           size = 3.5)
+
+# --- Print the annotated plot ---
+print(p_annot)
+
+# --- Save the annotated plot (not the base p) ---
+ggsave(
+  "../figures/manuscript/Alpha_div_Shannon_Across_Timepoints_boxplot.png",
+  plot = p_annot,   # <--- save the annotated version!
+  height = 2.5,
+  width  = 3.5,
+  dpi = 600
+)
+
+
+```
+
+
+
+##Shannon & Simpson
+
+##with sig p value
+
+```{r}
+keep_lvls <- c("Baseline",
+               "1 month",
+               "3 month",
+               "6 month",
+               "12 month",
+               "18 month",
+               "24 month")
+metrics_to_show <- c("shannon", "simpson")
+
+# --- data ---
+df_long <- ad.check %>%
+  tidyr::pivot_longer(
+    c("chao1", "fisher_alpha", "shannon", "simpson"),
+    names_to = "metric",
+    values_to = "value"
+  ) %>%
+  dplyr::filter(metric %in% metrics_to_show,!is.na(Timepoint),
+                Timepoint %in% keep_lvls) %>%
+  dplyr::mutate(timepoint = factor(Timepoint, levels = keep_lvls)) %>%
+  droplevels()
+
+plot_df <- df_long %>%
+  mutate(
+    Timepoint = factor(as.character(Timepoint),
+                       levels = c("0","1","3","6","12","18","24")))
+
+# pairwise Welch t-tests (within-metric BH adjustment)
+# sig_raw <- plot_df %>%
+#   dplyr::filter(timepoint %in% c("Baseline", comps)) %>%
+#   dplyr::group_by(metric) %>%
+#   rstatix::pairwise_t_test(value ~ timepoint,
+#                            ref.group = "Baseline",
+#                            p.adjust.method = "BH") %>%
+#   dplyr::filter(group2 %in% comps, p.adj <= 0.05) %>%
+#   dplyr::ungroup()
+
+# y-positions per facet + extra vertical nudges to avoid overlap
+# sig_list <- lapply(unique(plot_df$metric), function(m) {
+#   d <- dplyr::filter(sig_raw, metric == m)
+#   if (nrow(d) == 0)
+#     return(d)
+#   d <- rstatix::add_xy_position(
+#     d,
+#     data = dplyr::filter(plot_df, metric == m),
+#     x = "timepoint",
+#     step.increase = 0.22   # base stacking distance
+#   )
+  # add extra bump per row (uses facet's y span so it scales nicely)
+#   yspan <- diff(range(plot_df$value[plot_df$metric == m], na.rm = TRUE))
+#   d %>%
+#     dplyr::arrange(y.position) %>%
+#     dplyr::mutate(
+#       y.position = y.position + (row_number() - 1) * 0.06 * yspan,
+#       # move brackets apart
+#       label      = paste0("adj p = ", rstatix::p_format(p.adj))
+#     )
+# })
+# after building sig_df with add_xy_position(...)
+# sig_df <- sig_df %>%
+#   dplyr::mutate(label = paste0("adj p = ", rstatix::p_format(p.adj)))
+# or: mutate(label = p.adj.signif)   # stars
+
+# --- plot ---
+p <- ggplot(plot_df, aes(x = timepoint, y = value, fill = timepoint)) +
+  geom_boxplot(
+    width = 0.7,
+    outlier.shape = 16,
+    outlier.size = 1,
+    alpha = 0.95,
+    color = "black"
+  ) +
+  facet_wrap( ~ metric, scales = "free_y") +
+  scale_fill_viridis_d(begin = 0.05,
+                       end = 0.95,
+                       option = "D") +
+  theme_classic(base_size = 12) +
+  theme(
+    axis.text.x = element_text(
+      angle = 45,
+      hjust = 1,
+      colour = "black",
+      size = 10
+    ),
+    legend.position = "",
+    legend.title = element_blank(),
+    strip.background = element_blank(),
+    strip.text = element_text(face = "bold", colour = "black")
+  ) +
+  # extra headroom for two brackets + labels
+  scale_y_continuous(expand = expansion(mult = c(0.02, 0.35))) +
+  coord_cartesian(clip = "off") 
+  # ggpubr::stat_pvalue_manual(
+  #   sig_df,
+  #   label = "label",
+  #   # <- NAME of the column, not the text itself
+  #   size = 2.5,
+  #   vjust = -0.15,
+  #   tip.length = 0.01,
+  #   bracket.size = 0.5,
+  #   hide.ns = TRUE,
+  #   inherit.aes = FALSE
+  # )
+p
+
+
+ggsave(
+  "../figures/manuscript/Alpha_div_Across_Timepoints_stacked-bar.png",
+  height = 2.5,
+  width = 3.5,
+  dpi = 600
+)
+
+
+```
+
+
+
+### P raw Vs adjusted BH p value
+
+```{r}
+# Console-style raw Welch p for 18 month vs Baseline
+raw_check <- df_long %>%
+  dplyr::filter(metric %in% c("shannon","simpson"),
+                timepoint %in% c("Baseline","18 month")) %>%
+  dplyr::group_by(metric) %>%
+  dplyr::summarise(p_raw = stats::t.test(value ~ timepoint, var.equal = FALSE)$p.value,
+                   .groups = "drop")
+
+# From rstatix pairwise (no adjust)
+rstx_check <- df_long %>%
+  dplyr::filter(metric %in% c("shannon","simpson"),
+                timepoint %in% c("Baseline","18 month")) %>%
+  dplyr::group_by(metric) %>%
+  rstatix::pairwise_t_test(value ~ timepoint, ref.group = "Baseline", p.adjust.method = "none") %>%
+  dplyr::filter(group2 == "18 month") %>%
+  dplyr::select(metric, p_rstx = p)
+
+dplyr::left_join(raw_check, rstx_check, by = "metric")
+
+```
+
+##shannon ##diameter
+
+```{r}
+# --- Filter only Shannon metric ---
+df_shannon <- dia_merged %>%   # <--- changed from len_merged_final
+  dplyr::filter(metric == "shannon",
+                !is.na(Timepoint),
+                !is.na(recovery)) %>%
+  dplyr::mutate(
+    Timepoint = factor(Timepoint, levels = c("0","1","3","6","12","18","24")),
+    recovery  = factor(recovery, levels = c("Recovered","Not recovered"))
+  )
+
+# --- Define colors ---
+recovery_colors <- c("Recovered" = "#5DA5DA", "Not recovered" = "#F15854")
+
+# --- Base plot ---
+p <- ggplot(df_shannon, aes(x = Timepoint, y = value, fill = recovery)) +
+  geom_boxplot(alpha = 0.7, outlier.size = 0.5,
+               position = position_dodge(width = 0.8)) +
+  geom_point(aes(color = recovery),
+             size = 0.8, alpha = 0.5,
+             position = position_jitterdodge(jitter.width = 0.15, dodge.width = 0.8),
+             show.legend = FALSE) +
+  scale_fill_manual(values = recovery_colors, drop = FALSE, guide = guide_legend(title = NULL)) +
+  scale_color_manual(values = recovery_colors, drop = FALSE, guide = "none") +
+  labs(x = "Timepoint", y = "Shannon diversity") +
+  theme_classic(base_size = 14) +
+  theme(
+    legend.position = "top",
+    legend.text     = element_text(size = 12),
+    axis.title.x    = element_text(size = 11, face = "bold"),
+    axis.title.y    = element_text(size = 11, face = "bold"),
+    axis.text       = element_text(size = 10)
+  )
+
+# --- Welch t-tests by timepoint (Recovered vs Not recovered) ---
+pvals <- df_shannon %>%
+  dplyr::group_by(Timepoint) %>%
+  dplyr::summarise(
+    p = tryCatch(t.test(value ~ recovery, var.equal = FALSE)$p.value,
+                 error = function(e) NA_real_),
+    .groups = "drop"
+  ) %>%
+  dplyr::filter(!is.na(p) & p < 0.05) %>%     # only significant
+  dplyr::mutate(
+    label = paste0("p = ", signif(p, 3)),
+    y.position = max(df_shannon$value, na.rm = TRUE) * 1.05
+  )
+
+# --- Annotate significant ones only ---
+p_final <- p +
+  geom_text(
+    data = pvals,
+    aes(x = Timepoint, y = y.position, label = label),
+    size = 3.2, vjust = 0, color = "black",
+    inherit.aes = FALSE
+  ) +
+  coord_cartesian(clip = "off") +
+  scale_y_continuous(expand = expansion(mult = c(0.02, 0.15)))
+
+print(p_final)
+
+# --- Save ---
+ggsave(
+  "../figures/manuscript/RecoveryStatus_Alpha_div_Shannon_sigOnly_pvalues_dia.png",
+  plot = p_final, height = 2.5, width = 3.5, dpi = 600
+)
+
+```
+
+
+
+#recovery Diameter Merge alpha diversity with clinical data
+
+
+```{r}
+mic_dia_recov <- alpha_div_all %>%
+  left_join(recov.dia, by = "sample") %>%
+  filter(!grepl("NC", sample))
+
+dia_merged <- mic_dia_recov %>%
+  distinct(sample, .keep_all = TRUE)
+```
+
+
+#Boxplot for alpha div for vaginal length
+
+```{r}
+len_merged_final <- len_merged %>%
+  pivot_longer(
+    cols = c("chao1", "fisher_alpha", "shannon", "simpson"),
+    names_to = "metric",
+    values_to = "value"
+  ) %>%
+  filter(!is.na(value)) %>%
+  mutate(
+    Timepoint = factor(as.character(Timepoint_num),
+                       levels = c("0","1","3","6","12","18","24")),
+    # Correct mapping: 0 = Recovered, 1 = Not recovered
+    recovery  = factor(recovery, levels = c(1, 0),
+                       labels = c("Recovered", "Not recovered")),
+    metric    = factor(metric, levels = c("chao1","fisher_alpha","shannon","simpson"))
+  )
+
+
+recovery_colors <- c("Recovered" = "#377EB8",   # blue
+                     "Not recovered" = "#E41A1C")  # red
+
+
+ggplot(
+  len_merged_final %>% filter(!is.na(Timepoint), !is.na(recovery)),
+  aes(x = Timepoint, y = value, fill = recovery)
+) +
+  geom_boxplot(alpha = 0.7, outlier.size = 0.5,
+               position = position_dodge(width = 0.8)) +
+  geom_point(
+    aes(color = recovery),
+    size = 0.8, alpha = 0.5,
+    position = position_jitterdodge(jitter.width = 0.15, dodge.width = 0.8),
+    show.legend = FALSE
+  ) +
+  facet_wrap(~ metric, scales = "free_y") +
+  scale_fill_manual(values = recovery_colors, drop = FALSE) +
+  scale_color_manual(values = recovery_colors, drop = FALSE) +
+  labs(
+    title = "",
+    x = "Timepoint", y = NULL, fill = "Recovery Status"
+  ) +
+  theme_classic(base_size = 14) +   # classic: no panel bg/grid
+  theme(
+    legend.position = "top",
+    legend.title = element_text(size = 12, face = "bold"),
+    legend.text   = element_text(size = 11),
+    strip.text    = element_text(size = 11, face = "bold"),
+    axis.title.x  = element_text(size = 12, face = "bold"),
+    axis.text     = element_text(size = 11)
+  )
+
+
+ggsave("../figures/Alpha_div_Recoverystatus_Timepoints_stacked-bar.png",
+       height = 8, width = 15, dpi = 600)
+```
+
+
+
+### Shannon
+
+```{r}
+# --- Filter only Shannon metric ---
+df_shannon <- len_merged_final %>%
+  filter(metric == "shannon",
+         !is.na(Timepoint),
+         !is.na(recovery)) %>%
+  mutate(
+    Timepoint = factor(Timepoint, levels = c("0","1","3","6","12","18","24")),
+    recovery  = factor(recovery, levels = c("Recovered","Not recovered"))
+  )
+
+# --- Define colors ---
+recovery_colors <- c("Recovered" = "#5DA5DA", "Not recovered" = "#F15854")
+
+# --- Base plot ---
+p <- ggplot(df_shannon, aes(x = Timepoint, y = value, fill = recovery)) +
+  geom_boxplot(alpha = 0.7, outlier.size = 0.5,
+               position = position_dodge(width = 0.8)) +
+  geom_point(aes(color = recovery),
+             size = 0.8, alpha = 0.5,
+             position = position_jitterdodge(jitter.width = 0.15, dodge.width = 0.8),
+             show.legend = FALSE) +
+  scale_fill_manual(values = recovery_colors, drop = FALSE, guide = guide_legend(title = NULL)) +
+  scale_color_manual(values = recovery_colors, drop = FALSE, guide = "none") +
+  labs(x = "Timepoint", y = "Shannon diversity") +
+  theme_classic(base_size = 14) +
+  theme(
+    legend.position = "top",
+    legend.text     = element_text(size = 12),
+    axis.title.x    = element_text(size = 11, face = "bold"),
+    axis.title.y    = element_text(size = 11, face = "bold"),
+    axis.text       = element_text(size = 10)
+  )
+
+# --- Compute Welch t-tests by timepoint (Recovered vs Not recovered) ---
+pvals <- df_shannon %>%
+  group_by(Timepoint) %>%
+  summarise(
+    p = tryCatch(t.test(value ~ recovery, var.equal = FALSE)$p.value,
+                 error = function(e) NA_real_),
+    .groups = "drop"
+  ) %>%
+  filter(!is.na(p) & p < 0.05) %>%     # <---- only significant
+  mutate(
+    label = paste0("p = ", signif(p, 3)),
+    y.position = max(df_shannon$value, na.rm = TRUE) * 1.05
+  )
+
+# --- Annotate significant ones only ---
+p_final <- p +
+  geom_text(
+    data = pvals,
+    aes(x = Timepoint, y = y.position, label = label),
+    size = 3.2,
+    vjust = 0,
+    color = "black",
+    inherit.aes = FALSE
+  ) +
+  coord_cartesian(clip = "off") +
+  scale_y_continuous(expand = expansion(mult = c(0.02, 0.15)))
+
+# --- Show plot ---
+print(p_final)
+
+# --- Save high-res output ---
+ggsave(
+  "../figures/manuscript/RecoveryStatus_Alpha_div_Shannon_sigOnly_pvalues.png",
+  plot = p_final,
+  height = 2.5,
+  width = 3,
+  dpi = 600
+)
+
+
+
+```
+
+
+
+
+
+
+
+
+
+### Shannon & Simpson (significant)
+
+```{r}
+# Keep only shannon & simpson
+df_plot <- len_merged_final %>%
+  filter(metric %in% c("shannon", "simpson"),
+         !is.na(Timepoint), !is.na(recovery))
+
+# make sure these exist/are ordered
+df_plot <- df_plot %>%
+  mutate(
+    Timepoint = factor(Timepoint, levels = c("0","1","3","6","12","18","24")),
+    recovery  = factor(recovery, levels = c("Recovered","Not recovered"))
+  )
+
+# example palette if not already defined
+# recovery_colors <- c("Recovered"="#5DA5DA", "Not recovered"="#F15854")
+
+p <- ggplot(
+  df_plot,
+  aes(x = Timepoint, y = value, fill = recovery)
+) +
+  geom_boxplot(alpha = 0.7, outlier.size = 0.5,
+               position = position_dodge(width = 0.8)) +
+  geom_point(
+    aes(color = recovery),
+    size = 0.8, alpha = 0.5,
+    position = position_jitterdodge(jitter.width = 0.15, dodge.width = 0.8),
+    show.legend = FALSE
+  ) +
+  facet_wrap(~ metric, scales = "free_y") +
+  scale_fill_manual(values = recovery_colors, drop = FALSE, guide = guide_legend(title = NULL)) +
+  scale_color_manual(values = recovery_colors, drop = FALSE, guide = "none") +
+  labs(x = "Timepoint", y = NULL) +
+  theme_classic(base_size = 14) +
+  theme(
+    legend.position     = "top",
+    legend.direction    = "horizontal",
+    legend.justification= "center",
+    legend.text         = element_text(size = 12),   # smaller labels
+    legend.key.size     = unit(8, "pt"),            # smaller keys
+    legend.spacing.x    = unit(2, "pt"),            # tight spacing
+    legend.spacing.y    = unit(5, "pt"),
+    axis.title.x  = element_text(size = 10, face = "bold"),
+    axis.text     = element_text(size = 10),
+    strip.background   = element_blank(),
+    strip.background.x = element_blank(),
+    strip.background.y = element_blank(),
+    strip.text = element_text(face = "bold", hjust = 0.5)
+  )
+
+# Add p-values (Welch t-test, 0 vs 12) at the top of each facet
+# p <- p + ggpubr::stat_compare_means(
+#   data = dplyr::filter(df_plot, Timepoint %in% c("0","12")),  # ensure only the two groups
+#   mapping = aes(x = Timepoint, y = value),
+#   comparisons = list(c("0","12")),
+#   method = "t.test",
+#   label = "p.format",
+#   label.y.npc = 0.98,
+#   inherit.aes = FALSE,
+#   hide.ns = FALSE
+# )
+
+print(p)
+
+
+#for poster
+# ggsave("../figures/poster/Microbiome_YM_WHS_2025/Alpha_div_Shannon_Simpson_pvalues.png",
+#        plot = p, height = 5.5, width = 8, dpi = 600)
+
+
+#for manuscript
+
+ggsave("../figures/manuscript/RecoveryStatus_Alpha_div_Shannon_Simpson_pvalues.png",
+       plot = p, height = 2.5, width = 3.2, dpi = 600)
+
+```
+
+
+
+
+
+#######diameter
+
+##Build the diameter merge (alpha diversity × diameter recovery)
+```{r}
+# Merge alpha diversity with diameter recovery
+mic_dia_recov <- alpha_div_all %>%
+  dplyr::left_join(recov.dia, by = "sample") %>%   # <-- recov.dia from your readRDS
+  dplyr::filter(!grepl("NC", sample))
+
+dia_merged <- mic_dia_recov %>%
+  dplyr::distinct(sample, .keep_all = TRUE)
+
+```
+
+
+```{r}
+dia_merged <- mic_dia_recov %>%
+  dplyr::distinct(sample, .keep_all = TRUE) %>%
+  mutate(
+    recovery = case_when(
+      !is.na(stenosis_1) & catvaglength == "increase" & stenosis_1 <= 3 ~ "Recovered",
+      !is.na(stenosis_1) & catvaglength == "decrease" & stenosis_1 > 3  ~ "Not recovered",
+      TRUE ~ NA_character_
+    )
+  )
+
+
+```
+
+```{r}
+table(dia_merged$recovery, useNA = "ifany")
+table(dia_merged$Timepoint, dia_merged$recovery, useNA = "ifany")
+
+```
+
+
+##Shannon only: Recovered vs Not recovered, p-values per timepoint (significant only)
+
+
+```{r}
+normalize_timepoint <- function(x) {
+  # coerce to character for matching
+  x_chr <- as.character(x)
+
+  # map many possible aliases to numeric codes
+  x_num <- dplyr::case_when(
+    grepl("^base", x_chr, ignore.case = TRUE) ~ "0",
+    grepl("^0$",    x_chr)                    ~ "0",
+    grepl("^1\\s*month$", x_chr, ignore.case = TRUE) ~ "1",
+    grepl("^1$",         x_chr)                       ~ "1",
+    grepl("^3\\s*month$", x_chr, ignore.case = TRUE) ~ "3",
+    grepl("^3$",         x_chr)                      ~ "3",
+    grepl("^6\\s*month$", x_chr, ignore.case = TRUE) ~ "6",
+    grepl("^6$",         x_chr)                      ~ "6",
+    grepl("^12\\s*month$", x_chr, ignore.case = TRUE) ~ "12",
+    grepl("^12$",          x_chr)                     ~ "12",
+    grepl("^18\\s*month$", x_chr, ignore.case = TRUE) ~ "18",
+    grepl("^18$",          x_chr)                     ~ "18",
+    grepl("^24\\s*month$", x_chr, ignore.case = TRUE) ~ "24",
+    grepl("^24$",          x_chr)                     ~ "24",
+    TRUE ~ NA_character_
+  )
+
+  # pretty labels for plotting
+  pretty_lbls <- c(
+    "0"  = "Baseline",
+    "1"  = "1 month",
+    "3"  = "3 month",
+    "6"  = "6 month",
+    "12" = "12 month",
+    "18" = "18 month",
+    "24" = "24 month"
+  )
+
+  # ordered factor (numeric order) and a pretty label factor
+  tp_order <- c("0","1","3","6","12","18","24")
+  list(
+    tp_code  = factor(x_num, levels = tp_order),
+    tp_pretty= factor(pretty_lbls[x_num], levels = pretty_lbls[tp_order])
+  )
+}
+
+```
+
+
+
+#Define recovery based on stenosis and diameter change
+```{r}
+# --- Define recovery based on stenosis and diameter change ---
+dia_merged <- mic_dia_recov %>%
+  dplyr::distinct(sample, .keep_all = TRUE) %>%
+  mutate(
+    recovery = case_when(
+      !is.na(stenosis_1) & catvaglength == "increase" & stenosis_1 <= 3 ~ "Recovered",
+      !is.na(stenosis_1) & catvaglength == "decrease" & stenosis_1 > 3  ~ "Not recovered",
+      TRUE ~ NA_character_
+    )
+  )
+
+# --- Define colors ---
+recovery_colors <- c("Recovered" = "#5DA5DA", "Not recovered" = "#F15854")
+
+# --- Prepare dataset for plotting ---
+df_shannon_dia <- dia_merged %>%
+  filter(!is.na(Timepoint), !is.na(recovery)) %>%
+  mutate(
+    # map possible inputs to numeric codes
+    Timepoint_num = case_when(
+      str_detect(Timepoint, regex("^1", ignore_case = TRUE))  ~ "1",
+      str_detect(Timepoint, regex("^3", ignore_case = TRUE))  ~ "3",
+      str_detect(Timepoint, regex("^6", ignore_case = TRUE))  ~ "6",
+      TRUE ~ NA_character_
+    ),
+    # pretty labels for plotting
+    Timepoint_lab = recode(Timepoint_num,
+      "1"="1 month","3"="3 month","6"="6 month", .default = NA_character_
+    ),
+    # factor levels restricted to 1, 3, 6
+    Timepoint_num = factor(Timepoint_num, levels = c("1","3","6")),
+    Timepoint_lab = factor(Timepoint_lab, levels = c("1 month","3 month","6 month")),
+    recovery = factor(recovery, levels = c("Recovered","Not recovered")),
+    value = shannon
+  ) %>%
+  filter(!is.na(Timepoint_num), !is.na(Timepoint_lab))
+
+# --- Base boxplot ---
+p_dia <- ggplot(df_shannon_dia, aes(x = Timepoint_lab, y = value, fill = recovery)) +
+  geom_boxplot(alpha = 0.7, outlier.size = 0.5,
+               position = position_dodge(width = 0.8)) +
+  geom_point(aes(color = recovery),
+             size = 0.8, alpha = 0.5,
+             position = position_jitterdodge(jitter.width = 0.15, dodge.width = 0.8),
+             show.legend = FALSE) +
+  scale_fill_manual(values = recovery_colors, guide = guide_legend(title = NULL)) +
+  scale_color_manual(values = recovery_colors, guide = "none") +
+  labs(x = "Timepoint", y = "Shannon diversity") +
+  theme_classic(base_size = 14) +
+  theme(
+    legend.position = "top",
+    legend.text     = element_text(size = 12),
+    axis.title.x    = element_text(size = 11, face = "bold"),
+    axis.title.y    = element_text(size = 11, face = "bold"),
+    axis.text       = element_text(size = 10)
+  )
+
+# --- Welch t-tests (Recovered vs Not recovered), show only significant ---
+pvals_dia <- df_shannon_dia %>%
+  group_by(Timepoint_num, Timepoint_lab) %>%
+  summarise(
+    p = tryCatch(t.test(value ~ recovery, var.equal = FALSE)$p.value,
+                 error = function(e) NA_real_),
+    .groups = "drop"
+  ) %>%
+  filter(!is.na(p) & p < 0.05) %>%  # show only significant p-values
+  mutate(
+    label      = paste0("p = ", signif(p, 3)),
+    y.position = max(df_shannon_dia$value, na.rm = TRUE) * 1.05
+  )
+
+# --- Add p-values to plot ---
+p_dia_final <- p_dia +
+  geom_text(
+    data = pvals_dia,
+    aes(x = Timepoint_lab, y = y.position, label = label),
+    size = 3.2, vjust = 0, color = "black",
+    inherit.aes = FALSE
+  ) +
+  coord_cartesian(clip = "off") +
+  scale_y_continuous(expand = expansion(mult = c(0.02, 0.15)))
+
+# --- Print & Save ---
+print(p_dia_final)
+
+ggsave(
+  "../figures/manuscript/RecoveryStatus_Alpha_div_Shannon_sigOnly_pvalues_diameter_1_3_6.png",
+  plot = p_dia_final,
+  height = 2.5,
+  width = 3,
+  dpi = 600
+)
+
+
+```
+
+
+
+
+
+###Beta diversity overall
+
+```{r}
+
+# --- STEP 1: Build OTU matrix ---
+otu_matrix <- mic_counts %>%
+  select(sample, species, counts) %>%
+  group_by(sample, species) %>%
+  summarise(counts = sum(counts, na.rm = TRUE), .groups = "drop") %>%
+  pivot_wider(
+    names_from = species,
+    values_from = counts,
+    values_fill = list(counts = 0)
+  ) %>%
+  column_to_rownames("sample") %>%
+  as.matrix()
+
+# --- STEP 2: Bray-Curtis dissimilarity ---
+bray_all <- vegdist(otu_matrix, method = "bray")
+
+# --- STEP 3: PCoA ---
+pcoa_all <- cmdscale(bray_all, k = 2, eig = TRUE)
+pcoa_df <- as.data.frame(pcoa_all$points)
+colnames(pcoa_df) <- c("PCoA1", "PCoA2")
+pcoa_df$sample <- rownames(pcoa_df)
+
+# --- STEP 4: Merge with metadata (len_merged_final) ---
+# Use only timepoints 1, 3, 6
+pcoa_df_merged <- pcoa_df %>%
+  left_join(len_merged_final %>% select(sample, subjectID = `Study ID`, Timepoint_num), by = "sample") %>%
+  filter(Timepoint_num %in% c("1", "3", "6"))  # <--- restrict to 1,3,6
+
+# --- STEP 5: Prepare metadata ---
+meta_all <- pcoa_df_merged %>%
+  filter(!is.na(Timepoint_num)) %>%
+  select(sample, Timepoint_num) %>%
+  distinct() %>%
+  mutate(Timepoint = factor(Timepoint_num, levels = c("1","3","6")))
+
+# Reorder rows to match distance matrix
+meta_all <- meta_all[match(rownames(otu_matrix), meta_all$sample), ]
+
+# Filter OTU matrix & distance matrix to match metadata
+valid_samples <- meta_all$sample[!is.na(meta_all$Timepoint)]
+otu_matrix_filtered <- otu_matrix[valid_samples, ]
+bray_filtered <- vegdist(otu_matrix_filtered, method = "bray")
+meta_filtered <- meta_all %>%
+  filter(sample %in% valid_samples)
+
+# --- Final sanity check ---
+stopifnot(all(rownames(otu_matrix_filtered) == meta_filtered$sample))
+
+# --- STEP 6: PERMANOVA ---
+adonis_result <- adonis2(bray_filtered ~ Timepoint, data = meta_filtered, permutations = 999)
+print(adonis_result)
+
+```
+
+
+```{r}
+
+# --- 1) PERMANOVA on Bray–Curtis distances ---
+adon <- adonis2(bray_filtered ~ Timepoint, data = meta_filtered, permutations = 999)
+
+# extract R2 and p for the model term (first row)
+r2 <- adon$R2[1]
+p  <- adon$`Pr(>F)`[1]
+p_lab <- ifelse(p < 0.001, "<0.001", sprintf("%.3f", p))
+ann_lab <- sprintf("PERMANOVA: R² = %.3f, p = %s", r2, p_lab)
+
+# --- 2) Variance explained by PCoA axes ---
+eig_vals <- pcoa_all$eig[pcoa_all$eig > 0]
+var_expl <- eig_vals / sum(eig_vals)
+var_expl <- var_expl[1:2]  # keep first two axes
+
+# --- 3) Plot with annotation ---
+p <- ggplot(pcoa_df_merged, aes(x = PCoA1, y = PCoA2, color = factor(Timepoint_num))) +
+  geom_point(size = 2.5, alpha = 0.9) +
+  scale_color_viridis_d(option = "D", name = "Timepoint") +
+  labs(
+    title = "",
+    x = paste0("PCoA1 (", percent(var_expl[1]), ")"),
+    y = paste0("PCoA2 (", percent(var_expl[2]), ")")
+  ) +
+  annotate(
+    "label",
+    x = max(pcoa_df_merged$PCoA1, na.rm = TRUE),
+    y = max(pcoa_df_merged$PCoA2, na.rm = TRUE),
+    hjust = 1, vjust = 0.8,
+    label = ann_lab,
+    size = 3.8,
+    label.size = 0, alpha = 0.9
+  ) +
+  theme_classic(base_size = 14) +
+  theme(
+    legend.position = "top",
+    legend.title    = element_text(size = 12, face = "bold"),
+    legend.text     = element_text(size = 11),
+    axis.title      = element_text(size = 13, face = "bold"),
+    axis.text       = element_text(size = 11),
+    plot.title      = element_text(size = 14, face = "bold", hjust = 0.5),
+    plot.margin     = margin(8, 12, 8, 12)
+  )
+
+# --- 4) Save plot ---
+ggsave("../figures/Bray-curtis_allsamples.png",
+       plot = p, height = 5, width = 6, dpi = 600)
+
+print(p)
+
+```
+
+
+
+
+##Is there a significant difference in Bray–Curtis community composition between people (subjectID)?
+
+
+##Person adonis2(beta.div ~ ptID)
+
+```{r}
+# STEP 2: Bray–Curtis dissimilarity
+bray_all1 <- vegdist(otu_matrix, method = "bray")
+
+# STEP 3: PCoA (optional, still useful for plotting)
+pcoa_all1 <- cmdscale(bray_all, k = 2, eig = TRUE)
+pcoa_df1 <- as.data.frame(pcoa_all$points)
+colnames(pcoa_df1) <- c("PCoA1", "PCoA2")
+pcoa_df1$sample <- rownames(pcoa_df)
+
+# STEP 4: Merge with metadata (include subjectID instead of Timepoint)
+pcoa_df_merged1 <- pcoa_df1 %>%
+  left_join(
+    len_merged_final %>%
+      rename(subjectID = `Study ID`) %>%   # rename here
+      select(subjectID, sample, Timepoint),
+    by = "sample"
+  )
+
+
+
+# STEP 5: Prepare metadata for PERMANOVA — subjectID
+meta_all1 <- pcoa_df_merged1 %>%
+  filter(!is.na(subjectID)) %>%          # remove NAs for subjectID
+  select(sample, subjectID) %>%
+  distinct() %>%
+  mutate(subjectID = factor(subjectID))
+
+# STEP 6: Reorder rows to match abundance matrix
+meta_all1 <- meta_all1[match(rownames(otu_matrix), meta_all1$sample), ]
+
+# STEP 7: Filter OTU matrix & distance matrix to matching samples
+valid_samples1 <- meta_all1$sample[!is.na(meta_all1$subjectID)]
+otu_matrix_filtered1 <- otu_matrix[valid_samples, ]
+bray_filtered1 <- vegdist(otu_matrix_filtered, method = "bray")
+meta_filtered1 <- meta_all1 %>% filter(sample %in% valid_samples)
+
+# Final sanity check
+stopifnot(all(rownames(otu_matrix_filtered1) == meta_filtered1$sample))
+
+# STEP 8: Run PERMANOVA — Person effect
+adonis_result1 <- adonis2(bray_filtered1 ~ subjectID, 
+                          data = meta_filtered1, 
+                          permutations = 999)
+print(adonis_result1)
+
+
+```
+
+## Timepoints
+
+##Timepoint  adonis2(beta.div ~ timepoint)
+
+###the PERMANOVA test using Bray–Curtis dissimilarities to evaluate whether microbial community composition differs across timepoints.
+
+```{r}
+
+# 0) align OTU + metadata first
+common <- intersect(rownames(otu_matrix), len_merged_final$sample)
+otu_mat   <- otu_matrix[common, , drop = FALSE]
+meta_all1 <- len_merged_final %>%
+  filter(sample %in% common) %>%
+  select(sample, `Study ID`, Timepoint_num) %>%
+  distinct()
+
+# 1) remove rows with NA in the variables you will model
+keep <- complete.cases(meta_all1[, c("Study ID", "Timepoint_num")])
+otu_sub   <- otu_mat[keep, , drop = FALSE]
+meta_sub  <- droplevels(meta_all1[keep, ])
+
+# sanity check (orders must match)
+stopifnot(all(rownames(otu_sub) == meta_sub$sample))
+
+# 2) recompute Bray–Curtis on the filtered OTU matrix
+bray_sub <- vegdist(otu_sub, method = "bray")
+
+
+# 3b) PERMANOVA: timepoint effect
+adonis_time <- adonis2(bray_sub ~ Timepoint_num, data = meta_sub, permutations = 999)
+
+# --- Extract R² and p-value from PERMANOVA ---
+r2 <- adonis_time$R2[1]
+p  <- adonis_time$`Pr(>F)`[1]
+p_lab <- ifelse(p < 0.001, "<0.001", sprintf("%.3f", p))
+ann_lab <- sprintf("PERMANOVA: R² = %.3f, p = %s", r2, p_lab)
+
+# Show numeric results in console
+print(adonis_time)
+cat(ann_lab, "\n")
+
+# --- Variance explained for axes ---
+var_expl <- with(pcoa_all1, eig / sum(eig))
+var_expl <- c(PCoA1 = var_expl[1], PCoA2 = var_expl[2])
+
+# --- Plot with compact legend and relocated annotation ---
+p <- ggplot(pcoa_df_merged1, aes(x = PCoA1, y = PCoA2, color = Timepoint)) +
+  geom_point(size = 1.2, alpha = 0.9) +
+  scale_color_viridis_d(
+    option = "D", 
+    name = "Timepoint", 
+    drop = FALSE,
+    guide = guide_legend(
+      title = NULL,
+      nrow = 1,              # make legend one horizontal row
+      byrow = TRUE,
+      keywidth = 0.6,
+      keyheight = 0.6,
+      label.theme = element_text(size = 7)
+    )
+  ) +
+  labs(
+    x = paste0("PCoA1 (", scales::percent(var_expl["PCoA1"]), ")"),
+    y = paste0("PCoA2 (", scales::percent(var_expl["PCoA2"]), ")")
+  ) +
+  annotate(
+    "text",
+    x = min(pcoa_df_merged1$PCoA1, na.rm = TRUE) + 
+        0.05 * diff(range(pcoa_df_merged1$PCoA1, na.rm = TRUE)),  # near left
+    y = max(pcoa_df_merged1$PCoA2, na.rm = TRUE) * 0.95,          # upper-left
+    hjust = 0.1, vjust = 1.4,
+    label = ann_lab,
+    size = 2,
+    fontface = "bold",
+    color = "black"
+  ) +
+  theme_classic(base_size = 12) +
+  theme(
+    legend.position = "top",
+    legend.spacing.x = unit(0.2, "cm"),
+    legend.spacing.y = unit(0, "cm"),
+    axis.title = element_text(size = 10, face = "bold"),
+    axis.text  = element_text(size = 9),
+    plot.margin = margin(8, 12, 8, 12)
+  )
+
+print(p)
+
+ggsave("../figures/manuscript/Bray-curtis_Between_subjectID_compact.png",
+       plot = p, height = 2, width = 3, dpi = 600)
+
+```
+##Subjects
+
+
+```{r}
+# --- Align OTU + metadata ---
+common  <- intersect(rownames(otu_matrix), len_merged_final$sample)
+otu_mat <- otu_matrix[common, , drop = FALSE]
+
+meta_sub <- len_merged_final %>%
+  filter(sample %in% common) %>%
+  select(sample, subjectID = `Study ID`, Timepoint) %>%  # <-- clean name
+  distinct() %>%
+  mutate(
+    subjectID = factor(subjectID),
+    Timepoint = factor(Timepoint)
+  )
+
+keep    <- complete.cases(meta_sub[, c("subjectID","Timepoint")])
+otu_sub <- otu_mat[keep, , drop = FALSE]
+meta_sub <- droplevels(meta_sub[keep, ])
+meta_sub <- meta_sub[match(rownames(otu_sub), meta_sub$sample), ]
+stopifnot(all(rownames(otu_sub) == meta_sub$sample))
+
+# --- Bray–Curtis + PCoA ---
+bray_sub  <- vegdist(otu_sub, method = "bray")
+pcoa_all1 <- cmdscale(bray_sub, k = 2, eig = TRUE)
+
+pcoa_df_merged1 <- as.data.frame(pcoa_all1$points) %>%
+  setNames(c("PCoA1","PCoA2")) %>%
+  tibble::rownames_to_column("sample") %>%
+  left_join(meta_sub, by = "sample")
+
+# % variance for axes
+eig <- pcoa_all1$eig
+var_expl <- eig / sum(eig[eig > 0])
+vx1 <- percent(var_expl[1]); vx2 <- percent(var_expl[2])
+
+# --- PERMANOVA: SUBJECT ONLY ---
+set.seed(1)
+adonis_subject <- adonis2(bray_sub ~ subjectID, data = meta_sub,
+                          permutations = 999, by = "terms")
+
+
+
+r2  <- adonis_subject$R2[1]
+p   <- adonis_subject$`Pr(>F)`[1]
+lab <- sprintf("PERMANOVA (Subject): R\u00B2 = %.3f, p = %s",
+               r2, ifelse(p < 0.001, "<0.001", sprintf("%.3f", p)))
+
+# --- PLOT: color by subject, annotate subject PERMANOVA ---
+p <- ggplot(pcoa_df_merged1, aes(PCoA1, PCoA2, color = subjectID)) +
+  geom_point(size = 2.2, alpha = 0.9, show.legend = FALSE) +   # legend off (too many IDs)
+  labs(
+    x = paste0("PCoA1 (", vx1, ")"),
+    y = paste0("PCoA2 (", vx2, ")")
+  ) +
+  annotate(
+    "text",
+    x = min(pcoa_df_merged1$PCoA1, na.rm = TRUE) + 0.05*diff(range(pcoa_df_merged1$PCoA1, na.rm = TRUE)),
+    y = max(pcoa_df_merged1$PCoA2, na.rm = TRUE) - 0.05*diff(range(pcoa_df_merged1$PCoA2, na.rm = TRUE)),
+    hjust = 0, vjust = 1,
+    label = lab, size = 3.4, fontface = "bold", color = "black"
+  ) +
+  theme_classic(base_size = 12) +
+  theme(
+    axis.title  = element_text(size = 11, face = "bold"),
+    axis.text   = element_text(size = 9),
+    plot.margin = margin(8, 10, 8, 10)
+  )
+
+print(p)
+
+ggsave("../figures/BrayCurtis_PCoA_Subject.png",
+       plot = p, width = 3.2, height = 2.5, dpi = 600)
+
+
+print(adonis_subject)
+
+
+```
+
+
+####PERMANOVA — Person effect only
+
+##adonis2(bray_sub ~ subjectID)     
+
+# adonis2(beta.div ~ ptID)
+
+```{r}
+
+# INPUTS you already have in your session:
+#   - mic_counts: long table with columns sample, species, counts
+#   - len_merged_final: metadata with columns sample, `Study ID`, Timepoint (or at least `Study ID`)
+# If your OTU abundance matrix (otu_matrix) is already prepared, skip STEP 0 and set:
+#   otu_matrix <- your_matrix
+
+# --- STEP 0: Build OTU matrix (counts) from mic_counts (skip if you already have otu_matrix) ---
+otu_matrix <- mic_counts %>%
+  select(sample, species, counts) %>%
+  group_by(sample, species) %>%
+  summarise(counts = sum(counts, na.rm = TRUE), .groups = "drop") %>%
+  pivot_wider(
+    names_from  = species,
+    values_from = counts,
+    values_fill = list(counts = 0)
+  ) %>%
+  column_to_rownames("sample") %>%
+  as.matrix()
+
+# --- STEP 1: Align OTU ↔ metadata; keep only overlapping samples ---
+common  <- intersect(rownames(otu_matrix), len_merged_final$sample)
+otu_mat <- otu_matrix[common, , drop = FALSE]
+
+meta_sub <- len_merged_final %>%
+  filter(sample %in% common) %>%
+  transmute(
+    sample,
+    subjectID = `Study ID`   # rename once; ptID equivalent
+  ) %>%
+  distinct() %>%
+  mutate(subjectID = factor(subjectID))
+
+# Remove rows missing subjectID and align orders exactly
+keep     <- complete.cases(meta_sub[, c("subjectID")])
+otu_sub  <- otu_mat[keep, , drop = FALSE]
+meta_sub <- droplevels(meta_sub[keep, ])
+meta_sub <- meta_sub[match(rownames(otu_sub), meta_sub$sample), ]
+stopifnot(identical(rownames(otu_sub), meta_sub$sample))
+
+# --- STEP 2: Beta diversity (Bray–Curtis) ---
+bray_sub <- vegdist(otu_sub, method = "bray")
+
+# --- STEP 3: PERMANOVA — Person effect only ---
+set.seed(1)
+adonis_subject <- adonis2(
+  bray_sub ~ subjectID,     # == adonis2(beta.div ~ ptID)
+  data = meta_sub,
+  permutations = 999
+)
+print(adonis_subject)
+
+# Nicely formatted caption for reporting
+r2  <- adonis_subject$R2[1]
+p   <- adonis_subject$`Pr(>F)`[1]
+lab <- sprintf("PERMANOVA (Subject): R\u00B2 = %.3f, p = %s",
+               r2, ifelse(p < 0.001, "<0.001", sprintf('%.3f', p)))
+cat(lab, "\n")
+
+# --- (Optional) STEP 4: Small PCoA just for visualization (colored by subject) ---
+pcoa_all  <- cmdscale(bray_sub, k = 2, eig = TRUE)
+pcoa_df   <- as.data.frame(pcoa_all$points)
+colnames(pcoa_df) <- c("PCoA1", "PCoA2")
+pcoa_df$sample <- rownames(pcoa_df)
+plot_df <- pcoa_df %>% left_join(meta_sub, by = "sample")
+
+eig <- pcoa_all$eig
+var_expl <- eig / sum(eig[eig > 0])
+vx1 <- percent(var_expl[1]); vx2 <- percent(var_expl[2])
+
+p <- ggplot(plot_df, aes(PCoA1, PCoA2, color = subjectID)) +
+  geom_point(size = 1.5, alpha = 0.9, show.legend = FALSE) +  # legend off (many subjects)
+  labs(
+    x = paste0("PCoA1 (", vx1, ")"),
+    y = paste0("PCoA2 (", vx2, ")")
+  ) +
+  annotate(
+    "text",
+    x = min(plot_df$PCoA1, na.rm = TRUE) + 0.05*diff(range(plot_df$PCoA1, na.rm = TRUE)),
+    y = max(plot_df$PCoA2, na.rm = TRUE) - 0.05*diff(range(plot_df$PCoA2, na.rm = TRUE)),
+    hjust = 0.1, vjust = 1.2,
+    label = lab, size = 2, fontface = "bold", color = "black"
+  ) +
+  theme_classic(base_size = 12)
+
+print(p)
+ggsave("../figures/manuscript/BrayCurtis_PCoA_Subject.png",
+       plot = p, width = 3, height = 2, dpi = 600)
+
+
+
+```
+
+
+
+
+
+
+
+
+
+# Prepare metadata with Timepoint
+```{r}
+meta_all <- pcoa_df_merged %>%
+  filter(!is.na(Timepoint_num)) %>%       # remove NAs for timepoint
+  select(sample, Timepoint_num) %>%
+  distinct() %>%
+  mutate(Timepoint = factor(Timepoint_num,
+                            levels = c(0,1,3,6,12,18,24)))  # ensure order
+
+# --- Align with OTU matrix order ---
+meta_all <- meta_all[match(rownames(otu_matrix), meta_all$sample), ]
+valid_samples <- meta_all$sample[!is.na(meta_all$Timepoint)]
+
+# --- Filter OTU and distance matrices ---
+otu_matrix_filtered <- otu_matrix[valid_samples, ]
+bray_filtered <- vegdist(otu_matrix_filtered, method = "bray")
+meta_filtered <- meta_all %>% filter(sample %in% valid_samples)
+
+stopifnot(all(rownames(otu_matrix_filtered) == meta_filtered$sample))
+
+# --- Run PERMANOVA by Timepoint ---
+adonis_time <- adonis2(bray_filtered ~ Timepoint, data = meta_filtered, permutations = 999)
+print(adonis_time)
+
+```
+
+
+#PCoA from the filtered Bray–Curtis matrix
+```{r}
+pcoa_time <- cmdscale(bray_filtered, k = 2, eig = TRUE)
+pcoa_df_time <- as.data.frame(pcoa_time$points)
+colnames(pcoa_df_time) <- c("PCoA1", "PCoA2")
+pcoa_df_time$sample <- rownames(pcoa_df_time)
+
+# --- Merge Timepoint info ---
+plot_df <- pcoa_df_time %>%
+  left_join(meta_filtered %>% select(sample, Timepoint), by = "sample")
+
+# --- % variance explained for axis labels ---
+var_exp <- round(100 * pcoa_time$eig[1:2] / sum(pcoa_time$eig), 1)
+
+# --- Plot ---
+ggplot(plot_df, aes(x = PCoA1, y = PCoA2, color = Timepoint)) +
+  geom_point(size = 2, alpha = 0.9) +
+  scale_color_viridis_d(name = "Timepoint") +
+  labs(
+    title = "PCoA (Bray–Curtis) — colored by Timepoint",
+    x = paste0("PCoA1 (", var_exp[1], "%)"),
+    y = paste0("PCoA2 (", var_exp[2], "%)")
+  ) +
+  theme_minimal(base_size = 11) +
+  theme(legend.position = "right")
+
+```
+
+#Prepare metadata with recovery
+```{r}
+meta_all <- len_merged_final %>%
+  select(sample, recovery) %>%
+  distinct() %>%
+  filter(!is.na(recovery)) %>%
+  mutate(recovery = factor(recovery))
+
+# --- Align metadata order with OTU matrix ---
+meta_all <- meta_all[match(rownames(otu_matrix), meta_all$sample), ]
+valid_samples <- meta_all$sample[!is.na(meta_all$recovery)]
+
+# --- Filter OTU matrix and distance matrix ---
+otu_matrix_filtered <- otu_matrix[valid_samples, ]
+bray_filtered <- vegdist(otu_matrix_filtered, method = "bray")
+meta_filtered <- meta_all %>% filter(sample %in% valid_samples)
+
+# --- Sanity check ---
+stopifnot(all(rownames(otu_matrix_filtered) == meta_filtered$sample))
+
+# --- Run PERMANOVA for recovery ---
+adonis_res <- adonis2(bray_filtered ~ recovery, 
+                      data = meta_filtered, 
+                      permutations = 999)
+print(adonis_res)
+
+
+```
+
+```{r}
+# Run PCoA on filtered Bray–Curtis matrix 
+pcoa_recov <- cmdscale(bray_filtered, k = 2, eig = TRUE)
+pcoa_df_recov <- as.data.frame(pcoa_recov$points)
+colnames(pcoa_df_recov) <- c("PCoA1", "PCoA2")
+pcoa_df_recov$sample <- rownames(pcoa_df_recov)
+
+# Merge recovery info from filtered metadata 
+plot_df <- pcoa_df_recov %>%
+  left_join(meta_filtered %>% select(sample, recovery), by = "sample")
+
+#  % variance explained for labels
+var_exp <- round(100 * pcoa_recov$eig[1:2] / sum(pcoa_recov$eig), 1)
+
+
+ggplot(plot_df, aes(x = PCoA1, y = PCoA2, color = recovery)) +
+  geom_point(size = 2, alpha = 0.9) +
+  scale_color_manual(values = c("Recovered" = "#1B9E77",
+                                "Not recovered" = "#D95F02")) +
+  labs(
+    title = "PCoA (Bray–Curtis) — Colored by Recovery Status",
+    x = paste0("PCoA1 (", var_exp[1], "%)"),
+    y = paste0("PCoA2 (", var_exp[2], "%)"),
+    color = "Recovery"
+  ) +
+  theme_minimal(base_size = 11) +
+  theme(legend.position = "right")
+
+```
+
+
+
+##For the alpha div question -- what if you just look at baseline? Do "recover" have a sig diff alpha div at baseline than "no-recovery"
+
+```{r}
+# Derive recovery
+len_merged_final_1 <- len_merged_final %>%
+  mutate(
+    recovery = case_when(
+      !is.na(recovery)                      ~ recovery,
+      catvaglength %in% c("increase","same")~ "Recovered",
+      catvaglength == "decrease"            ~ "Not recovered",
+      TRUE                                  ~ NA_character_
+    ),
+    recovery = factor(recovery, levels = c("Recovered","Not recovered"))
+  )
+
+# STEP 2: Baseline, Shannon
+baseline_df <- len_merged_final %>%
+  filter(Timepoint_num == 0, metric == "shannon") %>%
+  tidyr::drop_na(value, recovery)
+
+# Wilcoxon test
+if (nlevels(droplevels(baseline_df$recovery)) == 2) {
+  cat("Group sizes:\n"); print(table(baseline_df$recovery))
+  cat("\nWilcoxon test (baseline, Shannon):\n")
+  print(wilcox.test(value ~ recovery, data = baseline_df))
+} else {
+  message("Need both groups for the test.")
+}
+
+# STEP 3: Boxplot
+ggplot(baseline_df, aes(x = recovery, y = value, fill = recovery)) +
+  geom_boxplot(alpha = 0.7, outlier.shape = NA) +
+  geom_jitter(width = 0.15, alpha = 0.6, size = 1) +
+  scale_fill_manual(values = c("Recovered"="#1B9E77","Not recovered"="#D95F02")) +
+  labs(
+    title = "Baseline Shannon diversity by recovery",
+    x = "Recovery status", y = "Shannon index"
+  ) +
+  theme_minimal() +
+  theme(legend.position = "none")
+
+
+```
+
+
+```{r}
+# Create recovery variable from catvaglength
+baseline_df <- len_merged_final %>%
+  filter(Timepoint_num == 0) %>%
+  mutate(recovery = ifelse(catvaglength %in% c("increase", "same"),
+                           "Recovered", "Not recovered"))
+
+# Make sure recovery is a factor
+baseline_df$recovery <- factor(baseline_df$recovery, levels = c("Recovered", "Not recovered"))
+
+# Loop over metrics
+results <- baseline_df %>%
+  group_by(metric) %>%
+  nest() %>%
+  mutate(
+    test = map(data, ~ wilcox.test(value ~ recovery, data = .x)),
+    tidied = map(test, tidy)
+  ) %>%
+  unnest(tidied) %>%
+  select(metric, statistic, p.value)
+
+print(results)
+
+```
+
+

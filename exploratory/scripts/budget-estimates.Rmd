@@ -1,0 +1,34 @@
+---
+title: "budget-estimates"
+author: "Dan Spakowicz"
+date: "12/11/2020"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+
+```{r}
+n <- 89
+tp <- 6
+
+nsamp <- n * tp
+nsamp
+```
+
+```{r}
+training <- 0.05
+
+tot <- nsamp * training + nsamp
+tot
+```
+
+
+```{r}
+unitprice <- 8.5
+
+tot * unitprice
+```
+

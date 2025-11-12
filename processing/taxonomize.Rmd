@@ -1,0 +1,76 @@
+---
+title: "taxonomy"
+author: "Caroline Wheeler"
+date: "5/23/2024"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+
+library(tidyverse)
+```
+
+# Load and format
+
+```{r}
+krakenmet <- read.delim("/fs/ess/PAS1695/globus/exorien_dbs/metaphlan-tax_krakenuniq_exotic.txt", header =F) %>%
+  rename("Taxonomy" = "V1")
+counts <- read.delim("/fs/scratch/PDE0023/georgia/bracken-table_add-human.txt", sep = "\t", header = T)
+```
+
+# Assign taxonomy
+
+```{r}
+met.all <- krakenmet
+exo.obj <- counts
+```
+
+```{r}
+  met.good <- met.all %>%
+    dplyr::filter(!grepl("\n", Taxonomy))
+  met.fix <- met.all %>%
+    dplyr::filter(grepl("\n", Taxonomy)) 
+  
+  fix.taxa.amalgam <- paste(met.fix$Taxonomy, collapse = "\n")
+  fix.taxa.split <- str_split(pattern = "\n", fix.taxa.amalgam)[[1]]
+  met.repared <- as.data.frame(cbind(Taxonomy = fix.taxa.split,
+                                     V2 = 1))%>%
+    tidyr::separate(Taxonomy, into = c("Taxonomy"), sep = "\t") %>%
+    mutate(V2 = as.numeric(as.character(V2)))
+  
+  taxkey <- bind_rows(met.good, met.repared) %>%
+    dplyr::filter(grepl("s__", Taxonomy)) %>%
+    mutate(specjoin = gsub(".*s__(.*)", "\\1", Taxonomy),
+           specjoin = make.names(specjoin),
+           specjoin = gsub("_", ".", specjoin))
+  
+  exo.obj.tax <- exo.obj %>%
+    tidyr::gather(-sample, key = "microbe", value = "counts") %>%
+    mutate(specjoin = microbe)%>%
+    left_join(taxkey) %>%
+    mutate(domain = gsub("(d__\\w+).*", "\\1", Taxonomy),
+           kingdom = ifelse(grepl("k__", Taxonomy),gsub(".*(k__\\w+).*", "\\1", Taxonomy), NA),
+           phylum = ifelse(grepl("p__", Taxonomy),gsub(".*(p__\\w+).*", "\\1", Taxonomy), NA),
+           order = ifelse(grepl("o__", Taxonomy),gsub(".*(o__\\w+).*", "\\1", Taxonomy), NA),
+           class = ifelse(grepl("c__", Taxonomy),gsub(".*(c__\\w+).*", "\\1", Taxonomy), NA),
+           family = ifelse(grepl("f__", Taxonomy),gsub(".*(f__\\w+).*", "\\1", Taxonomy), NA),
+           genus = ifelse(grepl("g__", Taxonomy),gsub(".*(g__\\w+).*", "\\1", Taxonomy), NA),
+           species = gsub(".*(s__.*)", "\\1", Taxonomy)
+    ) %>%
+    mutate(genus = ifelse(is.na(genus), paste0("g__unclassified-", species), genus),
+           family = ifelse(is.na(family), paste0("f__unclassified-", gsub("g__unclassified-", "", genus)), family),
+           order = ifelse(is.na(order), paste0("o__unclassified-", gsub("f__unclassified-", "", family)), order),
+           class = ifelse(is.na(class), paste0("c__unclassified-", gsub("o__unclassified-", "", order)), class),
+           phylum = ifelse(is.na(phylum), paste0("p__unclassified-", gsub("c__unclassified-", "", class)),phylum),
+           kingdom = ifelse(is.na(kingdom), paste0("k__unclassified-", gsub("p__unclassified-", "", phylum)), kingdom),
+           domain = ifelse(is.na(domain), paste0("d__unclassified-", gsub("k__unclassified-", "", kingdom)), domain)) %>%
+    dplyr::select(sample, microbe, Taxonomy, domain, kingdom, phylum, class, order, family, genus, species, counts)
+```
+# Save
+
+```{r}
+write.csv(exo.obj.tax, "/fs/scratch/PDE0023/georgia/counts-taxonomy.csv", row.names = F)
+write.csv(exo.obj.tax, "/fs/ess/PAS1695/projects/georgia/2025-07-23_counts-taxonomy.csv", row.names = F)
+```
+

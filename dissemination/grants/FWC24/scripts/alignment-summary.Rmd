@@ -1,0 +1,107 @@
+---
+title: "alignment summary"
+author: "Yogita Mehra"
+date: "11/26/2024"
+output: html_document
+---
+
+```{r}
+library(tidyverse)
+```
+
+## Read in summary stats
+```{r message=FALSE, warning=FALSE}
+
+stat <- readRDS("../../../../exploratory/data/derived/mapping-summary_0.66.RData")
+```
+
+## Visualize summary stats
+
+```{r}
+legend_level <- c("unclass.percent","HS.other.percent","HS.gene.percent","microbe.percent")
+  
+levels <- stat %>%
+  arrange(microbe.percent)
+  
+stat$sample <- factor(stat$sample, c(as.character(levels$sample)))
+
+head(stat)
+```
+
+
+```{r}
+stat %>%
+    select(sample, HS.other.percent, HS.gene.percent, unclass.percent, microbe.percent) %>%
+    gather(-sample, key = type, value = percent)%>%
+    ggplot(aes(x = sample, y = percent,fill = factor(type, levels= legend_level)))+
+    geom_col(alpha = 0.8,width = 0.85, position = "stack")+
+    scale_fill_manual(labels = c("Unclassified","Human other", "Human gene","Microbes"),
+                      values = c("dodgerblue4","palevioletred3","pink", "wheat"))+
+    theme_bw(base_size = 9) +
+    theme(axis.text.x = element_blank()) +
+    labs(x = "Samples",
+         y = "Percentage",
+         fill = "Classification")+
+    scale_x_discrete(expand = expansion(0)) + 
+    scale_y_continuous(expand = expansion(0))
+
+ggsave("../figures/stacked_bar_all-reads.png",
+       height = 2, width = 5)
+```
+
+
+
+```{r}
+stat %>%
+    select(sample,HS.other.percent,HS.gene.percent,unclass.percent,microbe.percent)%>%
+    gather(-sample, key = type, value = percent)%>%
+    ggplot(aes(x = sample, 
+               y = percent, 
+               fill = factor(type, levels = legend_level)))+
+    geom_col(alpha = 0.8, 
+             width = 0.85, 
+             position = "stack")+
+    scale_fill_manual(labels = c("Unclassified","Human other", "Human gene","Microbes"),
+                      values = c("wheat","palevioletred3","pink", "dodgerblue4"))+
+    theme_bw()+
+    theme(axis.text.x=element_blank(),
+        axis.ticks.x=element_blank())+
+    labs(x = "Samples",
+         y = "Percentage",
+         fill = "Classification")+
+    scale_x_discrete(expand = expansion(0)) + 
+    scale_y_continuous(expand = expansion(0))
+```
+
+
+```{r}
+stat %>%
+    select(sample,microbe.percent,HS.gene.percent) %>%
+    rename("Human Gene"="HS.gene.percent","Microbe" = "microbe.percent")%>%
+    gather(-sample, key = type, value = percent) %>%
+    ggplot(aes(x = type, y = percent, fill = type))+
+    geom_violin(size = 0.1)+
+    geom_boxplot(width=0.05, 
+                 fill="lavenderblush", 
+                 outlier.shape = NA, 
+                 size = 0.1)+
+    geom_jitter(size=0.05, 
+                position = position_jitter(0.2))+
+    scale_fill_manual(labels = c("Human", "Microbes"),
+                      values = c("lightskyblue2","lightcoral"))+
+    labs(title = "",
+         x = "",
+         y = "Percentage",
+         fill = "Classification")+
+    theme_bw()+
+    theme(axis.ticks.x=element_blank(),
+        axis.title = element_text(size = 8),
+        axis.text.y = element_text(size = 6),
+        legend.position="none")+
+    scale_x_discrete(expand = expansion(0)) + 
+    scale_y_continuous(expand = expansion(0))
+```
+
+
+
+

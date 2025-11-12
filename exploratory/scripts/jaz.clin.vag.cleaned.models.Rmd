@@ -1,0 +1,1653 @@
+---
+title: "jaz.clin.vag.cleaned.models"
+author: "Julia Zalewski"
+date: "2025-05-21"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+setwd("~/Documents/GitHub/georgia/exploratory")
+#dellsetwd("~/GitHub/georgia/exploratory/scripts")
+library(tidyverse)
+library(lme4)
+library(lmerTest)
+library(dplyr)
+library(ggplot2)
+library(nlme)
+```
+
+# Summmary 
+
+This script models the change in vaginal length and stenosis 
+after the course of radiation treatment (treatment went from baseline to ~1.5 mo. after), 
+all timepoints after baseline were recorded after radiation treatment. 
+
+## Read in clinical data object 
+#Add a continuous timepoint variable
+```{r}
+#clin.vag.cleaned <- readRDS("~/GitHub/georgia/Manuscript/clin.vag.cleaned.RDS")
+#clin.vag.cleaned <- readRDS("../../exploratory/data/clin_filter&clean_2025.Rdata")
+
+ # Here's how you could deidentify the script as you read in a PHI-containing file
+# %>% 
+#   select(Timepoint, DeID, vag_length_1)
+
+# Here's how you could deidentify the script as you read in a PHI-containing file
+# %>% 
+#   select(Timepoint, DeID, vag_length_1)
+#dellbaseline_2yr <- readRDS("~/GitHub/georgia/processing/data/ClinicalProcessing05OCT2025JAZ.RDS")
+baseline_2yr <- readRDS("~/Documents/GitHub/georgia/processing/data/ClinicalProcessing05OCT2025JAZ.RDS")
+baseline_2yr   <- baseline_2yr%>%
+  filter(`Event Name` != "Enrollment and Data Collection")
+baseline_2yr   <- baseline_2yr%>%
+rename(vag_length_1 = "vagina_length_clean",
+      stenosis_1 = "stenosis_value_clean")
+#fsfi$`Study ID` <- sprintf("G%03d", as.numeric(fsfi$`Study ID`))
+
+#baseline_2yr <- clin.vag.cleaned  %>%
+#filter(Timepoint != "Enrollment and Data Collection") %>%
+
+```
+
+#Summarize all timepoints visually for Stenosis and Vaginal Length variables
+```{r}
+baseline_2yr %>% ggplot(aes(x=Timepoint_num, y=vag_length_1)) + geom_jitter(width = .1) + theme_bw()
+ggsave("vaglengthsum.jpg")
+baseline_2yr%>% ggplot(aes(x=Timepoint_num, y=stenosis_1)) + geom_jitter(width = .1) + theme_bw()
+ggsave("vagstensum.jpg")
+baseline_2yr %>% ggplot(aes(x=as.numeric(Timepoint_num), y=vag_length_1, group = `Study ID`)) +
+geom_line() +
+theme_bw() + xlab("Timepoint_num")
+
+#calculate the n at each timepoint
+#diameter
+stenosis<-addmargins(table(baseline_2yr$Timepoint_num, baseline_2yr$stenosis_1))
+print(stenosis)
+#length
+length<-addmargins(table(baseline_2yr$Timepoint_num, baseline_2yr$vag_length_1))
+print(length)
+#fsfi
+fsfitot<-addmargins(table(baseline_2yr$Timepoint_num, baseline_2yr$fsfi_total))
+print(fsfitot)
+#fsfisubgroups
+desire<-addmargins(table(baseline_2yr$Timepoint_num, baseline_2yr$fsfi_desire))
+print(desire)
+arousal<-addmargins(table(baseline_2yr$Timepoint_num, baseline_2yr$fsfi_arousal))
+print(arousal)
+lub<-addmargins(table(baseline_2yr$Timepoint_num, baseline_2yr$fsfi_lubrication))
+print(lub)
+fsfior<-addmargins(table(baseline_2yr$Timepoint_num, baseline_2yr$fsfi_orgasm))
+print(fsfior)
+satisfaction<-addmargins(table(baseline_2yr$Timepoint_num, baseline_2yr$fsfi_satisfaction))
+print(satisfaction)
+pain<-addmargins(table(baseline_2yr$Timepoint_num, baseline_2yr$fsfi_pain))
+print(pain)
+```
+
+#loess without any grouping
+```{r}
+loessnogroup <-ggplot(baseline_2yr, aes(x = Timepoint_num, y =vag_length_1)) +
+  geom_point() +
+  geom_smooth(method = "loess", span = 0.8) +
+  labs(title = "Vaginal Length Over Time by Study ID",
+       x = "Timepoint",
+       y = "Vaginal Length") +
+  theme_minimal()
+  
+  #save plot to file
+ggsave("loessnogroup.png", plot = loessnogroup, width = 8, height = 6, dpi = 300)
+```
+
+# Check the distribution of the response variables
+```{r}
+baseline_2yr %>% 
+  ggplot(aes(x = vag_length_1)) +
+  geom_histogram(bins=30)+
+  labs(title = "Vaginal Length, 30 Bins")
+ggsave("vaglengthbin302yr.jpg")
+
+baseline_2yr %>% 
+  ggplot(aes(x = stenosis_1)) +
+  geom_histogram(bins=30)+
+  labs(title = "Vaginal Diameter, 30 Bins")
+ggsave("vagdiambin302yr.jpg")
+```
+
+#run LMM baseline to 2 year continuous time vaginal length
+```{r}
+model <- lmer(vag_length_1 ~ Timepoint_num + (1 | `Study ID`), 
+              data = baseline_2yr)
+summary(model)
+shapiro.test(residuals(model))
+model2 <- lmer(vag_length_1 ~ Timepoint_num + (Timepoint_num | `Study ID`), 
+               data = baseline_2yr)
+summary(model2)
+AIC(model, model2)
+anova(model, model2)
+
+model_quadratic <- lmer(vagina_length_clean ~ Timepoint_num + 
+                          I(Timepoint_num^2) + (1 | `Study ID`), 
+                        data = baseline_2yr) #check quadratic time
+summary(model_quadratic)
+shapiro.test(residuals(model_quadratic))
+#check random slopes
+model_quadratic2 <- lmer(vagina_length_clean ~ Timepoint_num + 
+                          I(Timepoint_num^2) + (Timepoint_num | `Study ID`), 
+                        data = baseline_2yr) #check quadratic time
+summary(model_quadratic2)
+AIC(model_quadratic, model_quadratic2)
+anova(model_quadratic, model_quadratic2)
+
+#compare linear/quadratic time model fits with a likelihood ratio test
+anova(model, model_quadratic)
+
+#random slopes
+model_quadraticrs <- lmer(vag_length_1 ~ Timepoint_num + 
+                          I(Timepoint_num^2) + (Timepoint_num | `Study ID`), 
+                        data = baseline_2yr) #check quadratic time
+summary(model_quadraticrs)
+#random slopes with gyncancer adjustment
+model_quadraticrsgyn <- lmer(vag_length_1 ~ Timepoint_num + 
+                          I(Timepoint_num^2) + gyncancer+ (Timepoint_num | `Study ID`), 
+                        data = baseline_2yr) #check quadratic time
+summary(model_quadraticrsgyn)
+AIC(model_quadraticrs, model_quadraticrsgyn)
+#difference is less than 2, therfore using the less complicated model is preferred
+#choosing the quadratic model moving forward
+
+#plotting quadratic model
+df_used <- model.frame(model_quadraticrs)
+df_used$pred <- predict(model_quadraticrs)
+
+# Plot predicted vs actual
+library(ggplot2)
+ggplot(df_used, aes(x = Timepoint_num, y = vag_length_1)) +
+  geom_point(alpha = 0.5) +
+  geom_line(aes(y = pred), color = "blue", size = 1) +
+  labs(title = "Quadratic Mixed Model Fit", y = "Vaginal Length")
+
+ggplot(df_used, aes(x = Timepoint_num, y = vag_length_1)) +
+  geom_point(alpha = 0.4) +
+  geom_smooth(method = "lm", formula = y ~ poly(x, 2), color = "blue") +
+  labs(title = "Smoothed Polynomial Fit (Quadratic)", y = "Vaginal Length") +
+  theme_minimal()
+
+# Get fixed-effect predictions only (no individual variation)
+df_used$pred_fixed <- predict(model_quadraticrs, re.form = NA)
+
+ggplot(df_used, aes(x = Timepoint_num, y = vag_length_1)) +
+  geom_point(alpha = 0.4) +
+  geom_line(aes(y = pred_fixed), color = "blue", size = 1.2) +
+  labs(title = "Smooth Quadratic Model Fit", y = "Vaginal Length") +
+  theme_minimal()
+
+#check model with cubed time
+model_quadraticcube <- lmer(vag_length_1 ~ Timepoint_num + 
+                          I(Timepoint_num^2) +I(Timepoint_num^3)+ (1 | `Study ID`), 
+                        data = baseline_2yr) #check quadratic time
+summary(model_quadraticcube)
+anova(model, model_quadraticcube)
+anova(model_quadratic, model_quadraticcube)
+
+```
+
+##Check baseline to 2 year model assumptions
+```{r}
+#with quadratic time
+jpeg("baselineto2year_equalvariance.jpg", width = 1200, height = 1000)
+plot(resid(model_quadratic) ~ fitted(model_quadratic))  # Homoscedasticity
+abline(h = 0, col = "red")
+
+jpeg("baselineto2year_normality.jpg", width = 1200, height = 1000)
+qqnorm(resid(model_quadratic))  # Normality
+qqline(resid(model_quadratic), col = "red")
+
+jpeg("baselineto2year_histresidual.jpg", width = 1200, height = 1000)
+hist(resid(model_quadratic), breaks = 30, main = "Residual Histogram") #Hist of Resid
+dev.off()
+#without quadratic time
+jpeg("baselineto2yearlin_equalvariance.jpg", width = 1200, height = 1000)
+plot(resid(model) ~ fitted(model_quadratic))  # Homoscedasticity
+abline(h = 0, col = "red")
+
+jpeg("baselineto2yearlin_normality.jpg", width = 1200, height = 1000)
+qqnorm(resid(model))  # Normality
+qqline(resid(model), col = "red")
+
+jpeg("baselineto2yearlin_histresidual.jpg", width = 1200, height = 1000)
+hist(resid(model), breaks = 30, main = "Residual Histogram") #Hist of Resid
+```
+
+#run LMM baseline to 2 year continuous time vaginal stenosis
+```{r}
+#model 3 - baseline to 2 years
+model3s <- lmer(stenosis_value_clean ~ Timepoint_num + (1 | `Study ID`), 
+              data = baseline_2yr)
+summary(model3s)
+shapiro.test(residuals(model3s))
+#check random slopes
+model3ss <- lmer(stenosis_value_clean ~ Timepoint_num + (Timepoint_num | `Study ID`), 
+              data = baseline_2yr)
+summary(model3ss)
+AIC(model3s, model3ss)
+anova(model3s, model3ss)
+
+model3s_quadratic <- lmer(stenosis_value_clean ~ Timepoint_num + 
+                          I(Timepoint_num^2) + (1 | `Study ID`), 
+                        data = baseline_2yr) #check quadratic time
+summary(model3s_quadratic)
+shapiro.test(residuals(model3s_quadratic))
+#check random slopes
+model3ss_quadratic <- lmer(stenosis_value_clean ~ Timepoint_num + 
+                          I(Timepoint_num^2) + (Timepoint_num | `Study ID`), 
+                        data = baseline_2yr) #check quadratic time
+summary(model3ss_quadratic)
+AIC(model3s_quadratic, model3ss_quadratic)
+anova(model3s_quadratic, model3ss_quadratic)
+
+#compare linear/quadratic time model fits with a likelihood ratio test
+anova(model3s, model3s_quadratic)
+```
+
+##Check baseline to 2 year model assumptions vaginal diameter
+```{r}
+jpeg("baselineto2years_equalvariance.jpg", width = 1200, height = 1000)
+plot(resid(model3s) ~ fitted(model3s))  # Homoscedasticity
+abline(h = 0, col = "red")
+
+jpeg("baselineto2years_normality.jpg", width = 1200, height = 1000)
+qqnorm(resid(model3s))  # Normality
+qqline(resid(model3s), col = "red")
+
+jpeg("baselineto2years_histresidual.jpg", width = 1200, height = 1000)
+hist(resid(model3s), breaks = 30, main = "Residual Histogram") #Hist of Resid
+dev.off()
+```
+
+#comparing baseline to 2 year for all timepoints to know all specific estimates
+#vaginal length
+```{r}
+library(tidyverse)
+
+baseline_2yr <- baseline_2yr %>%
+  rename(Timepoint = `Event Name`)
+baseline_2yr <- baseline_2yr %>%
+  rename(studyid = `Study ID`)
+
+baseline_2yr %>%
+  group_by(Timepoint) %>%
+  summarize(
+    n = n(),
+    mean = mean(vag_length_1, na.rm = TRUE),
+    sd = sd(vag_length_1, na.rm = TRUE),
+    .groups = "drop"
+  ) %>%
+  mutate(diff = mean - lag(mean))
+#model the covariance directly
+library(nlme)
+
+# Fit mixed effects model
+baseline_clean <- baseline_2yr %>%
+  filter(!is.na(vag_length_1), !is.na(Timepoint), !is.na(studyid))
+#collapse data
+baseline_clean <- baseline_clean %>%
+  mutate(Phase = case_when(
+    Timepoint %in% c("Baseline") ~ "Baseline",
+    Timepoint %in% c("1 month") ~ "1 month",
+    Timepoint %in% c("3 month") ~ "3 month",
+    Timepoint %in% c("6 month") ~ "6 month",
+    Timepoint %in% c("12 month", "18 month") ~ "1 year",
+    Timepoint %in% c("24 month") ~ "24 month"
+  ))
+
+collapsed_data <- baseline_clean %>%
+  group_by(studyid, Phase) %>%
+  summarise(vag_length_1 = mean(vag_length_1, na.rm = TRUE), .groups = "drop")
+#no correlation model
+fit_simple <- gls(vag_length_1 ~ factor(Timepoint), data = baseline_clean)
+summary(fit_simple)
+
+#unstructured does not converge
+fit1 <- gls(vag_length_1 ~ factor(Timepoint), data=baseline_clean, 
+            correlation = corSymm(form = ~ 1|studyid), weights = varIdent(form = ~ 1 | Timepoint))
+#plot(fit1)
+fit1 %>% summary()
+#collapsed unstructured
+fit_collapsed <- gls(vag_length_1 ~ factor(Phase),
+                     data = collapsed_data,
+                     correlation = corSymm(form = ~ 1 | studyid),
+                     weights = varIdent(form = ~ 1 | Phase))
+
+summary(fit_collapsed)
+
+#try ar1 correlation structure
+fit_ar1 <- gls(vag_length_1 ~ factor(Timepoint),
+               data = baseline_clean,
+               correlation = corAR1(form = ~ 1 | studyid),
+               weights = varIdent(form = ~ 1 | Timepoint))
+
+summary(fit_ar1)
+
+#try ar1 correlation with exponential covariance matrix
+fit_exp <- gls(
+  vag_length_1 ~ factor(Timepoint_num),
+  data = baseline_clean,
+  correlation = corExp(form = ~ Timepoint_num | studyid),  # exponential correlation
+  weights = varIdent(form = ~ 1 | Timepoint)
+)
+
+#try exchangeable correlation matrix
+#this should work as it is simpler than ar1
+#compare AIC with ar1
+fit_exchange <- gls(
+  vag_length_1 ~ factor(Timepoint),
+  data = baseline_clean,
+  correlation = corCompSymm(form = ~ Timepoint | studyid),
+  weights = varIdent(form = ~ 1 | Timepoint)
+)
+
+#AIC
+AIC(fit_exp, fit_exchange)
+#fit_exp	15	571.6101		
+#fit_exchange	15	567.7510	
+#choose fit_exchange moving forward, lower AIC
+summary(fit_exchange)
+summary(fit_exchange)$tTable
+plot(fit_exchange)
+
+library(emmeans)
+emm<-(emmeans(fit_exchange, ~Timepoint))
+contrast(emm, method = "trt.vs.ctrl", ref = 1, adjust = "tukey")
+contrast(emm, method = "consec", adjust = "tukey")
+
+#code for figures and summary tables below
+collapsed_data$Phase <- as.numeric(factor(collapsed_data$Phase, ordered = TRUE))
+fit_phase_ar1 <- gls(vag_length_1 ~ factor(Phase),
+                     data = collapsed_data,
+                     correlation = corAR1(form = ~ as.numeric(Phase) | studyid),
+                     weights = varIdent(form = ~ 1 | Phase))
+summary(fit_phase_ar1)
+#table of ar1 coefficients
+summary(fit_phase_ar1)$tTable
+summary(fit_ar1)$tTable
+#check model fit
+plot(fit_phase_ar1)
+#plot predicted values
+fitted <- fitted(fit_exchange)
+library(ggplot2)
+ggplot(baseline_clean, aes(x = Timepoint, y = vag_length_1)) +
+  geom_point(aes(group = studyid), alpha = 0.4) +
+  geom_line(aes(y = fitted, group = studyid), color = "blue", alpha = 0.6) +
+  theme_minimal()
+
+
+# Create a clean summary table for plotting
+coefs <- summary(fit_exchange)$tTable
+coefs_df <- data.frame(
+  Phase = rownames(coefs),
+  Estimate = coefs[, "Value"],
+  SE = coefs[, "Std.Error"],
+  p = coefs[, "p-value"])
+  
+  coefs_df$Phase <- gsub("factor\\(Phase\\)", "Phase ", coefs_df$Phase)
+coefs_df$Phase[coefs_df$Phase == "(Intercept)"] <- "Phase 1"
+coefs_df$Phase <- factor(coefs_df$Phase, levels = coefs_df$Phase)
+# Plot with error bars
+ggplot(coefs_df, aes(x = Phase, y = Estimate)) +
+  geom_point() +
+  geom_errorbar(aes(ymin = Estimate - 1.96*SE, ymax = Estimate + 1.96*SE), width = 0.2) +
+  geom_hline(yintercept = 0, linetype = "dashed") +
+  ylab("Difference in vag_length_1 (vs Baseline)") +
+  xlab("Timepoint") +
+  theme_minimal() +
+  coord_flip()
+library(nlme)
+library(emmeans)
+
+# Estimate marginal means
+emm <- emmeans(fit_phase_ar1, ~ Phase)
+# Run pairwise comparisons with stepwise Bonferroni (Holm)
+pairwise_results <- pairs(emm, adjust = "holm")
+summary(pairwise_results)
+#compound symmetry
+fit_cs <- gls(vag_length_1 ~ factor(Timepoint), 
+              data = baseline_clean,
+              correlation = corCompSymm(form = ~ 1 | studyid),
+              weights = varIdent(form = ~ 1 | Timepoint))
+summary(fit_cs)
+AIC(fit_exchange, fit_cs)
+#same fit
+
+table(baseline_clean$studyid)
+table(baseline_clean$Timepoint)
+
+#model_segment is not appropriate because assuming exchangeable
+#correlation matrix
+model_segment <- lmer(vag_length_1 ~ Timepoint + (1 | studyid), 
+              data = baseline_2yr)
+#find contrasts to know specific means and confidence intervals
+library(emmeans)
+emm_length <-(emmeans(model_segment, ~Timepoint))
+(emmeans(model_segment, ~Timepoint))
+  plot(emm_length)
+  (emmeans(model_segment, list(pairwise ~ Timepoint), adjust = "tukey"))
+emmeans_df <- as.data.frame(emm_length)
+emmeans_df <- emmeans_df %>%
+  mutate(Timepoint_num = recode(Timepoint,
+                                "Baseline" = 0,
+                                "1 month" = 1,
+                                "3 month" = 3,
+                                "6 month" = 7, 
+                                "12 month" = 13, 
+                                "18 month" = 19, 
+                                "24 month" = 25))
+view(emmeans_df)
+summary(model_segment)
+#check random slopes
+model_segmentrs <- lmer(vag_length_1 ~ Timepoint + (Timepoint | `Study ID`), 
+              data = baseline_2yr)
+anova(model_segment, model_segmentrs)
+
+#plotting the emmeans
+library(ggplot2)
+
+ggplot(baseline_2yr, aes(x = Timepoint_num, y = vag_length_1)) +
+    geom_smooth(method = "loess", span = 0.8, se=FALSE) +
+  geom_point(position = position_jitter(width = 0.2), alpha = 0.5) +  # Raw data points
+  geom_point(data = emmeans_df, aes(x = Timepoint_num, y = emmean), color = "red", size = 3, inherit.aes = FALSE) +  # Emmeans
+  geom_errorbar(data = emmeans_df, aes(x = Timepoint_num, ymin = lower.CL, ymax = upper.CL), 
+                width = 0.2, color = "red", inherit.aes = FALSE) +  # Confidence intervals
+  geom_ribbon(data = emmeans_df, aes(x = Timepoint_num, ymin = lower.CL, ymax = upper.CL), 
+                width = 0.2, color="red", alpha=0.01, inherit.aes = FALSE) +
+    geom_text(data = baseline_2yr, aes(x = 6, y=max(baseline_2yr$vag_length_1, na.rm = TRUE)+0.5), label="***", vjust=1)+
+  geom_text(data = baseline_2yr, aes(x = 12, y=max(baseline_2yr$vag_length_1, na.rm = TRUE)+0.5), label="**", vjust=1)+
+  geom_text(data = baseline_2yr, aes(x = 18, y=max(baseline_2yr$vag_length_1, na.rm = TRUE)+0.5), label="***", vjust=1)+
+  labs(title = "Estimated Marginal Means with Confidence Intervals",
+       y = "Vaginal Length", x = "Timepoint") +
+  theme_classic(base_size = 18)
+
+  #save plot to file
+ggsave("vaglengthcontrasts.png")
+
+#poster plot
+ggplot(baseline_2yr, aes(x = Timepoint_num, y = vag_length_1)) +
+  geom_point(position = position_jitter(width = 0.2), alpha = 0.5) +  # Raw data points
+  geom_point(data = emmeans_df, aes(x = Timepoint_num, y = emmean), color = "red", size = 3, inherit.aes = FALSE) +  # Emmeans
+  geom_errorbar(data = emmeans_df, aes(x = Timepoint_num, ymin = lower.CL, ymax = upper.CL), 
+                width = 0.2, color = "red", inherit.aes = FALSE) +  # Confidence intervals
+  geom_ribbon(data = emmeans_df, aes(x = Timepoint_num, ymin = lower.CL, ymax = upper.CL), 
+                width = 0.2, color="gray", alpha=0.01, inherit.aes = FALSE) +
+  labs(y = "Vaginal Length", x = "Months after Radiation") +
+  theme_classic(base_size = 18)+theme_minimal() + theme(
+    axis.title.x = element_text(size = 18),
+    axis.title.y = element_text(size = 18))
+  #save plot to file
+ggsave("../figures/poster/vaglengthWHS25.svg", height = 5, width = 8.5)
+```
+#redo stenosis estimates to fix
+```{r}
+# clean stenosis data
+baseline_cleansten <- baseline_2yr %>%
+  filter(!is.na(stenosis_1), !is.na(Timepoint), !is.na(studyid))
+#unstructured
+fit1s <- gls(vag_length_1 ~ factor(Timepoint), data=baseline_cleansten, 
+            correlation = corSymm(form = ~ 1|studyid), weights = varIdent(form = ~ 1 | Timepoint))
+#try ar1 correlation with exponential covariance matrix
+fit_exps <- gls(
+  vag_length_1 ~ factor(Timepoint_num),
+  data = baseline_cleansten,
+  correlation = corExp(form = ~ Timepoint_num | studyid),  # exponential correlation
+  weights = varIdent(form = ~ 1 | Timepoint)
+)
+#try exchangeable correlation matrix
+#this should work as it is simpler than ar1
+#compare AIC with ar1
+fit_exchanges <- gls(
+  vag_length_1 ~ factor(Timepoint),
+  data = baseline_cleansten,
+  correlation = corCompSymm(form = ~ Timepoint | studyid),
+  weights = varIdent(form = ~ 1 | Timepoint)
+)
+
+#AIC
+AIC(fit_exps, fit_exchanges, fit1s)
+#fit_exp	15	571.6101		
+#fit_exchange	15	567.7510	
+#choose fit_exchange moving forward, lower AIC
+summary(fit_exchanges)
+library(emmeans)
+emms<-(emmeans(fit_exchanges, ~Timepoint))
+contrast(emms, method = "trt.vs.ctrl", ref = 1, adjust = "tukey")
+contrast(emms, method = "consec", adjust = "tukey")
+
+```
+
+#vaginal diameter contrasts
+```{r}
+#run for stenosis as well
+model_segment_sten <- lmer(stenosis_1 ~ Timepoint + (1 | `Study ID`), 
+              data = baseline_2yr)
+summary(model_segment_sten)
+#find contrasts to know specific means and confidence intervals
+library(emmeans)
+emm_sten <-(emmeans(model_segment_sten, ~Timepoint))
+(emmeans(model_segment_sten, ~Timepoint))
+  plot(emm_sten)
+  (emmeans(model_segment_sten, list(pairwise ~ Timepoint), adjust = "tukey"))
+emmeans_dfsten <- as.data.frame(emm_sten)
+emmeans_dfsten <- emmeans_dfsten %>%
+  mutate(Timepoint_num = recode(Timepoint,
+                                "Baseline" = 0,
+                                "1 month" = 1,
+                                "3 month" = 3,
+                                "6 month" = 7, 
+                                "12 month" = 13, 
+                                "18 month" = 19, 
+                                "24 month" = 25))
+view(emmeans_dfsten)
+
+#plotting the emmeans for stenosis
+library(ggplot2)
+
+ggplot(baseline_2yr, aes(x = Timepoint_num, y = stenosis_1)) +
+    geom_smooth(method = "loess", span = 0.8, se=FALSE) +
+  geom_point(position = position_jitter(width = 0.2), alpha = 0.5) +  # Raw data points
+  geom_point(data = emmeans_dfsten, aes(x = Timepoint_num, y = emmean), color = "red", size = 3, inherit.aes = FALSE) +  # Emmeans
+  geom_errorbar(data = emmeans_dfsten, aes(x = Timepoint_num, ymin = lower.CL, ymax = upper.CL), 
+                width = 0.2, color = "red", inherit.aes = FALSE) +  # Confidence intervals
+    geom_ribbon(data = emmeans_dfsten, aes(x = Timepoint_num, ymin = lower.CL, ymax = upper.CL), 
+                width = 0.2, color="red", alpha=0.01, inherit.aes = FALSE) +
+  geom_text(data = baseline_2yr, aes(x = 1, y=max(baseline_2yr$stenosis_1, na.rm = TRUE)+0.5), label="***", vjust=1)+
+  geom_text(data = baseline_2yr, aes(x = 6, y=max(baseline_2yr$stenosis_1, na.rm = TRUE)+0.5), label="***", vjust=1)+
+  geom_text(data = baseline_2yr, aes(x = 12, y=max(baseline_2yr$stenosis_1, na.rm = TRUE)+0.5), label="***", vjust=1)+
+  geom_text(data = baseline_2yr, aes(x = 18, y=max(baseline_2yr$stenosis_1, na.rm = TRUE)+0.5), label="***", vjust=1)+
+  geom_text(data = baseline_2yr, aes(x = 24, y=max(baseline_2yr$stenosis_1, na.rm = TRUE)+0.5), label="***", vjust=1)+
+  ylim(0, 5)+
+  labs(title = "Estimated Marginal Means with Confidence Intervals",
+       y = "Vaginal Stenosis", x = "Timepoint") +
+  theme_minimal()
+
+  #save plot to file
+ggsave("vagstenosiscontrasts.png")
+
+#poster plot
+ggplot(baseline_2yr, aes(x = Timepoint_num, y = stenosis_1)) +
+  geom_point(position = position_jitter(width = 0.2), alpha = 0.5) +  # Raw data points
+  geom_point(data = emmeans_dfsten, aes(x = Timepoint_num, y = emmean), color = "red", size = 3, inherit.aes = FALSE) +  # Emmeans
+  geom_errorbar(data = emmeans_dfsten, aes(x = Timepoint_num, ymin = lower.CL, ymax = upper.CL), 
+                width = 0.2, color = "red", inherit.aes = FALSE) +  # Confidence intervals
+  geom_ribbon(data = emmeans_dfsten, aes(x = Timepoint_num, ymin = lower.CL, ymax = upper.CL), 
+                width = 0.2, color="gray", alpha=0.01, inherit.aes = FALSE) +
+  labs(y = "Vaginal Diameter", x = "Months after Radiation") +
+  theme_classic(base_size = 18)+theme_minimal() + theme(
+    axis.title.x = element_text(size = 18),
+    axis.title.y = element_text(size = 18))
+  #save plot to file
+ggsave("../figures/poster/vagdiamWHS25.svg", height = 5, width = 8.5)
+```
+
+#correlate diameter and length
+```{R}
+ggplot(baseline_2yr, aes(x = stenosis_1, y = vag_length_1)) +
+  geom_jitter(width = 0.1, alpha = 0.4, color = "steelblue") +
+  geom_smooth(method = "lm", color = "darkred", se = TRUE) +
+  labs(
+    x = "Vaginal Diameter",
+    y = "Vaginal Length"
+  ) +
+  theme_classic(base_size = 18)+theme_minimal()+ theme(
+    axis.title.x = element_text(size = 18),
+    axis.title.y = element_text(size = 18)) #save plot to file
+ggsave("../figures/poster/vaglengthvsdiamWHS25.png", height = 5, width = 8.5)
+
+
+ggplot(baseline_2yr, aes(x = stenosis_1, y = vag_length_1)) +
+  geom_jitter(width = 0.1, alpha = 0.4, color = "steelblue") +
+  geom_smooth(method = "lm", se = TRUE, color = "darkred") +
+  facet_wrap(~ Timepoint_num) +
+  labs(
+    title = "Relationship Between Diameter and Vaginal Length Over Time",
+    x = "Vaginal Diameter",
+    y = "Vaginal Length"
+  ) +
+ theme_classic(base_size = 18)
+
+#run model
+modelcorr <- lmer(vag_length_1 ~ stenosis_1 + (1 | `Study ID`), 
+              data = baseline_2yr)
+summary(modelcorr)
+shapiro.test(residuals(modelcorr))
+#check random slopes
+modelcorrrs <- lmer(vag_length_1 ~ stenosis_1 + (stenosis_1 | `Study ID`), 
+              data = baseline_2yr)
+summary(modelcorrrs)
+anova(modelcorr, modelcorrrs)
+
+modelcorr2 <- lmer(stenosis_1 ~ vag_length_1 + (1 | `Study ID`), 
+              data = baseline_2yr)
+summary(modelcorr2)
+shapiro.test(residuals(modelcorr2))
+```
+
+#plot recovery variable
+```{r}
+recovery  <- baseline_2yr %>%
+  filter(!is.na(vag_length_1))%>%
+filter(!is.na(recovery))
+
+catvaglength <- baseline_2yr %>%
+  filter(!is.na(vag_length_1)) %>% 
+filter(!is.na(catvaglength))
+#plot the new increase, decrease, same
+ggplot(catvaglength, aes(x = Timepoint_num, y = as.numeric(vag_length_1), 
+                          color = factor(`catvaglength`))) +
+  geom_line(aes(group = `Study ID`)) +
+  geom_point() +
+  geom_smooth(method = "loess", span = 0.8) +
+  labs(title = "Vaginal Length Over Time",
+       x = "Timepoint",
+       y = "Vaginal Length",
+       color = "Baseline to 2 year Change") +
+  facet_wrap(~ `catvaglength`) +
+  theme_minimal()
+ggsave("changevaglengthbyidbto2yr.jpg")
+
+#see the data where they are missing
+filtered_missing <- catvaglength %>%
+  filter(catvaglength == "missing")
+#plot
+ggplot(filtered_missing, aes(x = Timepoint_num, y = as.numeric(vag_length_1), 
+                          color = factor(`Study ID`))) +
+  geom_line(aes(group = `Study ID`)) +
+  geom_point() +
+  geom_smooth(method = "loess", span = 0.8) +
+  labs(title = "Vaginal Length Over Time",
+       x = "Timepoint",
+       y = "Vaginal Length",
+       color = "Baseline to 2 year Change") +
+  facet_wrap(~ `Study ID`) +
+  theme_minimal()
+ggsave("changevaglengthmissing.jpg")
+
+#plot new recovery variable
+ggplot(recovery, aes(x = Timepoint_num, y = as.numeric(vag_length_1), 
+                         group = recovery, color = factor(recovery))) +
+  geom_smooth(method = "loess") +
+   facet_wrap(~ recovery) +
+  labs(x = "Months after Radiation",
+       y = "Vaginal Length") + theme_classic(base_size = 18)+theme_minimal()+ theme(
+    axis.title.x = element_text(size = 18),
+    axis.title.y = element_text(size = 18)) #save plot to file
+ggsave("../figures/poster/vaglengthbyrecoveryWHS25.svg", height = 5, width = 8.5)
+
+#recovery plot for diameter
+recoverydiam  <- baseline_2yr %>%
+  filter(!is.na(stenosis_1))%>%
+filter(!is.na(recovery))
+#plot new recovery variable
+ggplot(recoverydiam, aes(x = Timepoint_num, y = as.numeric(stenosis_1), 
+                         group = recovery, color = factor(recovery))) +
+  geom_smooth(method = "loess") +
+   facet_wrap(~ recovery) +
+  labs(title = "Vaginal Diameter Over Time by Recovery",
+       x = "Timepoint",
+       y = "Vaginal Diameter") +
+  theme_minimal()
+ggsave("vaglengthbyidbto2yrloessrecov.jpg")
+```
+
+```{r}
+saveRDS(recovery, file = "../data/recov_vaglen_2025.Rdata")
+
+saveRDS(recoverydiam, file = "../data/recov_diameter_2025.Rdata")
+```
+
+
+#look at if the dilator or sexual activity increases or decreases over time with
+#recovery variable
+#read in data
+```{r}
+fsfi <- readRDS("~/GitHub/georgia/processing/data/ClinicalProcessing.RDS")
+fsfi <- fsfi %>% select(`Study ID`, `Event Name`, Age, fsfi_total, activity_status, 
+                        dilator_sexual, dilator_use, gyncancer,
+                        `Menopause Status_enroll`, radiation_treatment_type_enroll,
+                        smoker_status_enroll)
+fsfi <- fsfi %>%
+  mutate(Timepoint_num = recode(`Event Name`,
+                                "Baseline" = 0,
+                                "1 Month" = 1,
+                                "3 Months" = 3,
+                                "6 Months" = 6, 
+                                "12 Months" = 12, 
+                                "18 Months" = 18, 
+                                "24 Months" = 24))
+fsfi   <- fsfi   %>%
+  group_by(`Study ID`) %>%
+  mutate(Age = first(na.omit(Age))) %>%
+  ungroup()
+
+fsfi   <- fsfi   %>%
+  filter(`Event Name` != "Enrollment and Data Collection")
+fsfi <- fsfi %>% select(`Study ID`, Age, fsfi_total, activity_status, 
+                        dilator_sexual, dilator_use, gyncancer,
+                        `Menopause Status_enroll`, radiation_treatment_type_enroll,
+                        smoker_status_enroll, Timepoint_num)
+#rename activebinary
+fsfi <- fsfi %>%
+  rename(sexualactivity = activity_status)
+fsfi$`Study ID` <- sprintf("G%03d", as.numeric(fsfi$`Study ID`))
+baseline_2yrfsfi <- baseline_2yr %>%
+  left_join(fsfi, by = c("Study ID", "Timepoint_num"))
+baseline_2yrfsfi <- baseline_2yrfsfi %>%
+  mutate(sexualactivity = na_if(sexualactivity, "N/A"))%>%
+  mutate(sexualactivity)
+baseline_2yrfsfi   <- baseline_2yrfsfi   %>%
+  group_by(`Study ID`) %>%
+  mutate(`Menopause Status_enroll` = first(na.omit(`Menopause Status_enroll`))) %>%
+  mutate(Age = first(na.omit(Age))) %>%
+  mutate(gyncancer = first(na.omit(gyncancer))) %>%
+  mutate(radiation_treatment_type_enroll = first(na.omit(radiation_treatment_type_enroll))) %>%
+  mutate(smoker_status_enroll = first(na.omit(smoker_status_enroll))) %>%
+  ungroup()
+```
+
+# Check the distribution of the response variables
+```{r}
+fsfi %>% 
+  ggplot(aes(x = fsfi_total)) +
+  geom_histogram(bins=30)+
+  labs(title = "FSFI Total, 30 Bins")
+ggsave("fsfitotalbin302yr.jpg")
+
+```
+
+#run models for recovery
+```{r}
+#run model Do those who “recover” according to vaginal length have a different 
+#longitudinal FSFI profile?
+#visualize recovery and total fsfi
+baseline_2yrfsfi %>%
+  filter(!is.na(recovery)) %>%
+  group_by(Timepoint_num, recovery) %>%
+  summarise(mean_fsfi = mean(fsfi_total, na.rm = TRUE), .groups = "drop") %>%
+  ggplot(aes(x = Timepoint_num, y = mean_fsfi, color = factor(recovery))) +
+  # geom_line(size = 1) +
+  geom_point() +
+  geom_line()+
+  labs(
+    x = "Timepoint (numeric)",
+    y = "Mean FSFI Total",
+    title = "FSFI Over Time by Recovery"
+  ) +
+  theme_minimal()
+
+#visualize recovery, sexual activity, and total fsfi
+baseline_2yrfsfi %>%
+  filter(!is.na(recovery)) %>%
+  group_by(Timepoint_num, recovery, sexualactivity) %>%
+  summarise(
+    mean_fsfi = mean(fsfi_total, na.rm = TRUE),
+    .groups = "drop"
+  ) %>%
+  ggplot(aes(
+    x = Timepoint_num,
+    y = mean_fsfi,
+    color = factor(recovery),
+    linetype = factor(sexualactivity)
+  )) +
+  geom_point(size = 2) +
+  geom_line(size = 1) +
+  labs(
+    x = "Timepoint",
+    y = "Mean FSFI Total Score",
+    title = "Mean FSFI Over Time by Recovery and Sexual Activity",
+    color = "Recovery",
+    linetype = "Sexually Active"
+  ) +
+  theme_minimal()
+
+#visualize dilator/sexual active and fsfi
+baseline_2yrfsfi %>%
+  filter(!is.na(dilator_sexual)) %>%
+  group_by(Timepoint_num, dilator_sexual) %>%
+  summarise(mean_fsfi = mean(fsfi_total, na.rm = TRUE), .groups = "drop") %>%
+  ggplot(aes(x = Timepoint_num, y = mean_fsfi, color = factor(dilator_sexual))) +
+  # geom_line(size = 1) +
+  geom_point() +
+  geom_line()+
+  labs(
+    x = "Timepoint (numeric)",
+    y = "Mean FSFI Total",
+    title = "FSFI Over Time by Dilator and Sexual Activity"
+  ) +
+  theme_minimal()
+
+#visualize gyncancer and fsfi
+baseline_2yrfsfi %>%
+  filter(!is.na(gyncancer)) %>%
+  group_by(Timepoint_num, gyncancer) %>%
+  summarise(mean_fsfi = mean(fsfi_total, na.rm = TRUE), .groups = "drop") %>%
+  ggplot(aes(x = Timepoint_num, y = mean_fsfi, color = factor(gyncancer))) +
+  # geom_line(size = 1) +
+  geom_point() +
+  geom_line()+
+  labs(
+    x = "Timepoint (numeric)",
+    y = "Mean FSFI Total",
+    title = "FSFI Over Time by GI or Gyn Cancer"
+  ) +
+  theme_minimal()
+
+#visualize gyncancer fsfi and recovery
+baseline_2yrfsfi %>%
+  filter(!is.na(recovery)) %>%
+  group_by(Timepoint_num, recovery, gyncancer) %>%
+  summarise(
+    mean_fsfi = mean(fsfi_total, na.rm = TRUE),
+    .groups = "drop"
+  ) %>%
+  ggplot(aes(
+    x = Timepoint_num,
+    y = mean_fsfi,
+    color = factor(recovery),
+    linetype = factor(gyncancer)
+  )) +
+  geom_point(size = 2) +
+  geom_line(size = 1) +
+  labs(
+    x = "Timepoint",
+    y = "Mean FSFI Total Score",
+    title = "Mean FSFI Over Time by Recovery and Cancer Type",
+    color = "Recovery",
+    linetype = "Cancer Type"
+  ) +
+  theme_minimal()
+
+#visualize dilatoruse fsfi and recovery 
+baseline_2yrfsfi %>%
+  filter(!is.na(recovery)) %>%
+  group_by(Timepoint_num, recovery, dilator_sexual) %>%
+  summarise(
+    mean_fsfi = mean(fsfi_total, na.rm = TRUE),
+    .groups = "drop"
+  ) %>%
+  ggplot(aes(
+    x = Timepoint_num,
+    y = mean_fsfi,
+    color = factor(recovery),
+    linetype = factor(dilator_sexual)
+  )) +
+  geom_point(size = 2) +
+  geom_line(size = 1) +
+  labs(
+    x = "Timepoint",
+    y = "Mean FSFI Total Score",
+    title = "Mean FSFI Over Time by Recovery and Dilator Use/Sexual Activity",
+    color = "Recovery",
+    linetype = "Dilator Use/Sexually Active"
+  ) +
+  theme_minimal()
+
+#run dilatorsexual
+modeldilatorsexual <- lmer(
+  fsfi_total ~ dilator_sexual * recovery * Timepoint_num + (1 | `Study ID`),
+  data = baseline_2yrfsfi
+)
+
+summary(modeldilatorsexual)
+shapiro.test(residuals(modeldilatorsexual))
+#2
+modeldilatorsexual2 <- lmer(
+  fsfi_total ~ dilator_sexual * Timepoint_num + (1 | `Study ID`),
+  data = baseline_2yrfsfi
+)
+
+summary(modeldilatorsexual2)
+shapiro.test(residuals(modeldilatorsexual2))
+
+#rungyncancer
+modelgyncancer <- lmer(
+  fsfi_total ~ gyncancer * recovery * Timepoint_num + (1 | `Study ID`),
+  data = baseline_2yrfsfi
+)
+
+summary(modelgyncancer)
+shapiro.test(residuals(modelgyncancer))
+#2
+modelgyncancer2 <- lmer(
+  fsfi_total ~ gyncancer * Timepoint_num + (1 | `Study ID`),
+  data = baseline_2yrfsfi
+)
+
+summary(modelgyncancer2)
+shapiro.test(residuals(modelgyncancer2))
+
+#run model
+model_fsfi_3way <- lmer(
+  fsfi_total ~ sexualactivity * recovery * Timepoint_num + (1 | `Study ID`),
+  data = baseline_2yrfsfi
+)
+
+summary(model_fsfi_3way)
+shapiro.test(residuals(model_fsfi_3way))
+
+
+#calculate difference in sexual activity between recovery groups
+#table(baseline_2yrfsfi$recovery, baseline_2yrfsfi$sexualactivity)
+##prop.table(table(baseline_2yrfsfi$recovery, baseline_2yrfsfi$sexualactivity), 1)
+#chisq.test(table(baseline_2yrfsfi$recovery, baseline_2yrfsfi$sexualactivity))
+
+#calculate difference in dilator use between recovery groups
+aggregate(dilator_therapy_freq ~ recovery, data = baseline_2yrfsfi, FUN = mean, na.rm = TRUE)
+ggplot(baseline_2yrfsfi, aes(x = recovery, y = dilator_therapy_freq)) +
+  geom_boxplot() +
+  geom_jitter(width = 0.2, alpha = 0.4) +
+  labs(title = "Dilator Use by Recovery Status", x = "Recovery", y = "Dilator Use Count") +
+  theme_minimal()
+t.test(dilator_therapy_freq ~ recovery, data = baseline_2yrfsfi)
+wilcox.test(dilator_therapy_freq ~ recovery, data = baseline_2yrfsfi)
+
+#plot dilator use proportion over time by recovery
+#check response variable
+baseline_2yrfsfi %>% 
+  ggplot(aes(x = dilator_therapy_freq)) +
+  geom_histogram(bins=10)+
+  labs(title = "Dilator Therapy Frequency")
+ggsave("dilatortherapy.jpg")
+
+baseline_2yrfsfi %>%
+  group_by(Timepoint_num, recovery) %>%
+  summarise(
+    prop_dt = mean(dilator_therapy_freq, na.rm = TRUE),
+    n = n(),
+    .groups = "drop"
+  ) %>%
+  ggplot(aes(x = Timepoint_num, y = prop_dt)) +
+  geom_line() +
+  geom_point(size = 2) +
+  facet_wrap(~ recovery) +
+  scale_y_continuous(labels = scales::percent_format()) +
+  labs(
+    title = "Proportion of Dilator Use Over Time (Recovered Group)",
+    x = "Timepoint",
+    y = "Proportion who Use a Dilator"
+  ) +
+  theme_minimal()
+
+#plot sexual activity proportion over time by recovery
+baseline_2yrfsfi %>%
+  group_by(Timepoint_num, recovery) %>%
+  summarise(
+    prop_fsfiactive = mean(sexualactivity, na.rm = TRUE),
+    n = n(),
+    .groups = "drop"
+  ) %>%
+  ggplot(aes(x = Timepoint_num, y = prop_fsfiactive)) +
+  geom_line() +
+  geom_point(size = 2) +
+  facet_wrap(~ recovery) +
+  scale_y_continuous(labels = scales::percent_format()) +
+  labs(
+    title = "Proportion of Sexually Active IDs by FSFI Over Time",
+    x = "Timepoint",
+    y = "Proportion who are Sexually Active"
+  ) +
+  theme_minimal()
+
+#plot by just recovery
+baseline_2yrfsfi %>%
+  filter(!is.na(recovery)) %>%
+  group_by(Timepoint_num, recovery) %>%   
+  summarise(mean_fsfi = mean(fsfi_total, na.rm = TRUE), .groups = "drop") %>%
+  ggplot(aes(x = Timepoint_num, y = mean_fsfi, color = factor(recovery))) +
+  geom_line(size = 1) +
+  geom_point() +
+  labs(
+    x = "Timepoint (numeric)",
+    y = "Mean FSFI Total",
+    color = "Recovery",
+    title = "FSFI Over Time by Recovery"
+  ) +
+  theme_minimal()
+
+#just activity
+baseline_2yrfsfi %>%
+  filter(!is.na(recovery)) %>%
+  group_by(Timepoint_num, sexualactivity) %>%   
+  summarise(mean_fsfi = mean(fsfi_total, na.rm = TRUE), .groups = "drop") %>%
+  ggplot(aes(x = Timepoint_num, y = mean_fsfi, color = factor(sexualactivity))) +
+  geom_line(size = 1) +
+  geom_point() +
+  labs(
+    x = "Timepoint (numeric)",
+    y = "Mean FSFI Total",
+    color = "Sexual Activity",
+    title = "FSFI Over Time by Sexual Activity"
+  ) +
+  theme_minimal()
+
+#run model sexual activity
+model_fsfi_sexualactivity <- lmer(
+  fsfi_total ~ sexualactivity * Timepoint_num + (1 | `Study ID`),
+  data = baseline_2yrfsfi
+)
+
+summary(model_fsfi_sexualactivity)
+shapiro.test(residuals(model_fsfi_sexualactivity))
+
+#run model recovery
+model_fsfi_recovery <- lmer(
+  fsfi_total ~ recovery * Timepoint_num + (1 | `Study ID`),
+  data = baseline_2yrfsfi
+)
+
+summary(model_fsfi_recovery)
+shapiro.test(residuals(model_fsfi_recovery))
+```
+
+#investigate differences between dys reporting and fsfi
+```{r}
+baseline_2yr_cleannew <- baseline_2yr_clean %>% select(`Study ID`, recovery)
+
+baseline_2yr_cleannew <- baseline_2yr_cleannew %>%
+  distinct(`Study ID`, .keep_all = TRUE)
+
+baseline_2yrfsfid <- baseline_2yrfsfid%>%
+  left_join(baseline_2yr_cleannew, by = c("Study ID"))
+
+
+#calculate difference in sexual activity between recovery groups
+table(baseline_2yrfsfid$recovery, baseline_2yrfsfid$dyspareunia_binary)
+prop.table(table(baseline_2yrfsfid$recovery, baseline_2yrfsfid$dyspareunia_binary), 1)
+chisq.test(table(baseline_2yrfsfid$recovery, baseline_2yrfsfid$dyspareunia_binary))
+
+#plot sexual activity proportion over time by recovery
+baseline_2yrfsfid %>%
+  group_by(Timepoint_num, recovery) %>%
+  summarise(
+    prop_dyspareunia = mean(dyspareunia_binary, na.rm = TRUE),
+    n = n(),
+    .groups = "drop"
+  ) %>%
+  ggplot(aes(x = Timepoint_num, y = prop_dyspareunia)) +
+  geom_line() +
+  geom_point(size = 2) +
+  facet_wrap(~ recovery) +
+  scale_y_continuous(labels = scales::percent_format()) +
+  labs(
+    title = "Proportion of Sexually Active IDs by VAS Over Time",
+    x = "Timepoint",
+    y = "Proportion who are Sexually Active"
+  ) +
+  theme_minimal()
+```
+
+#Sexual activity as a time varying covariate
+```{r}
+baseline_2yrfsfi$sexualactivity <- factor(baseline_2yrfsfi$sexualactivity, 
+                                          levels = c("Not Active", "Active"))
+#vaginal length
+modelsatvc <- lmer(vag_length_1 ~ Timepoint_num + sexualactivity +   sexualactivity*Timepoint_num+
+                     (1 | `Study ID`), 
+              data = baseline_2yrfsfi)
+summary(modelsatvc)
+shapiro.test(residuals(modelsatvc))
+
+model_quadraticsatvc <- lmer(vag_length_1 ~ Timepoint_num + sexualactivity+
+                               sexualactivity*Timepoint_num+
+                          I(Timepoint_num^2) + (1 | `Study ID`), 
+                        data = baseline_2yrfsfi) #check quadratic time
+summary(model_quadraticsatvc)
+shapiro.test(residuals(model_quadraticsatvc))
+
+#compare linear/quadratic time model fits with a likelihood ratio test
+anova(modelsatvc, model_quadraticsatvc)
+#check random slopes
+modelsatvcrs <- lmer(vag_length_1 ~ Timepoint_num + sexualactivity +   sexualactivity*Timepoint_num+
+                     (Timepoint_num | `Study ID`), 
+              data = baseline_2yrfsfi)
+summary(modelsatvcrs)
+#vaginal diameter
+#model 3 - baseline to 2 years
+model3ssatvc <- lmer(stenosis_1 ~ Timepoint_num + sexualactivity*Timepoint_num+
+                       sexualactivity+(1 | `Study ID`), 
+              data = baseline_2yrfsfi)
+summary(model3ssatvc)
+shapiro.test(residuals(model3ssatvc))
+
+model3s_quadraticsatvc <- lmer(stenosis_1 ~ Timepoint_num + 
+                                 sexualactivity*Timepoint_num+
+                       sexualactivity+
+                          I(Timepoint_num^2) + (1 | `Study ID`), 
+                        data = baseline_2yrfsfi) #check quadratic time
+summary(model3s_quadraticsatvc)
+shapiro.test(residuals(model3s_quadraticsatvc))
+
+#compare linear/quadratic time model fits with a likelihood ratio test
+anova(model3ssatvc, model3s_quadraticsatvc)
+#total fsfi
+model1fsatvc <- lmer(fsfi_total ~ Timepoint_num +sexualactivity*Timepoint_num+
+                       sexualactivity+ (1 | `Study ID`), 
+              data = baseline_2yrfsfi)
+summary(model1fsatvc)
+```
+#Dilator Use as a covariate
+```{r}
+baseline_2yrfsfi$dilator_use <- factor(baseline_2yrfsfi$dilator_use, 
+                                          levels = c("0", "1"))
+#vaginal length
+modeldu <- lmer(vag_length_1 ~ Timepoint_num + dilator_use +   dilator_use*Timepoint_num+
+                     (1 | `Study ID`), 
+              data = baseline_2yrfsfi)
+summary(modeldu)
+shapiro.test(residuals(modeldu))
+
+model_quadraticdu <- lmer(vag_length_1 ~ Timepoint_num + dilator_use+
+                               dilator_use*Timepoint_num+
+                          I(Timepoint_num^2) + (1 | `Study ID`), 
+                        data = baseline_2yrfsfi) #check quadratic time
+summary(model_quadraticdu)
+shapiro.test(residuals(model_quadraticdu))
+
+#compare linear/quadratic time model fits with a likelihood ratio test
+anova(modeldu, model_quadraticdu)
+#vaginal diameter
+#model 3 - baseline to 2 years
+model3sdu <- lmer(stenosis_1 ~ Timepoint_num + dilator_use*Timepoint_num+
+                       dilator_use+(1 | `Study ID`), 
+              data = baseline_2yrfsfi)
+summary(model3sdu)
+shapiro.test(residuals(model3sdu))
+
+model3s_quadraticdu <- lmer(stenosis_1 ~ Timepoint_num + 
+                                 dilator_use*Timepoint_num+
+                       dilator_use+
+                          I(Timepoint_num^2) + (1 | `Study ID`), 
+                        data = baseline_2yrfsfi) #check quadratic time
+summary(model3s_quadraticdu)
+shapiro.test(residuals(model3s_quadraticdu))
+
+#compare linear/quadratic time model fits with a likelihood ratio test
+anova(model3sdu, model3s_quadraticdu)
+#total fsfi
+model1fdu <- lmer(fsfi_total ~ Timepoint_num +dilator_use*Timepoint_num+
+                       dilator_use+ (1 | `Study ID`), 
+              data = baseline_2yrfsfi)
+summary(model1fdu)
+```
+
+#Smoker Status as a covariate
+```{r}
+baseline_2yrfsfi$smoker_status_enroll <- 
+  factor(baseline_2yrfsfi$smoker_status_enroll, 
+  levels = c("Never", "Former", "Current"))
+#vaginal length
+modelss <- lmer(vag_length_1 ~ Timepoint_num + smoker_status_enroll +   
+                  smoker_status_enroll*Timepoint_num+
+                     (1 | `Study ID`), 
+              data = baseline_2yrfsfi)
+summary(modelss)
+shapiro.test(residuals(modelss))
+
+model_quadraticss <- lmer(vag_length_1 ~ Timepoint_num + smoker_status_enroll+
+                               smoker_status_enroll*Timepoint_num+
+                          I(Timepoint_num^2) + (1 | `Study ID`), 
+                        data = baseline_2yrfsfi) #check quadratic time
+summary(model_quadraticss)
+shapiro.test(residuals(model_quadraticss))
+
+#compare linear/quadratic time model fits with a likelihood ratio test
+anova(modelss, model_quadraticss)
+#vaginal diameter
+#model 3 - baseline to 2 years
+model3sss <- lmer(stenosis_1 ~ Timepoint_num + smoker_status_enroll*Timepoint_num+
+                       smoker_status_enroll+(1 | `Study ID`), 
+              data = baseline_2yrfsfi)
+summary(model3sss)
+shapiro.test(residuals(model3sss))
+
+model3s_quadraticss <- lmer(stenosis_1 ~ Timepoint_num + 
+                                 smoker_status_enroll*Timepoint_num+
+                       smoker_status_enroll+
+                          I(Timepoint_num^2) + (1 | `Study ID`), 
+                        data = baseline_2yrfsfi) #check quadratic time
+summary(model3s_quadraticss)
+shapiro.test(residuals(model3s_quadraticss))
+
+#compare linear/quadratic time model fits with a likelihood ratio test
+anova(model3sss, model3s_quadraticss)
+#total fsfi
+model1fss <- lmer(fsfi_total ~ Timepoint_num +smoker_status_enroll*Timepoint_num+
+                       smoker_status_enroll+ (1 | `Study ID`), 
+              data = baseline_2yrfsfi)
+summary(model1fss)
+```
+
+#Cancer Type as a covariate
+```{r}
+baseline_2yrfsfi$gyncancer <- 
+  factor(baseline_2yrfsfi$gyncancer, 
+  levels = c("0","1"))
+#vaginal length
+modelgc <- lmer(vag_length_1 ~ Timepoint_num + gyncancer +   
+                  gyncancer*Timepoint_num+
+                     (1 | `Study ID`), 
+              data = baseline_2yrfsfi)
+summary(modelgc)
+shapiro.test(residuals(modelgc))
+
+model_quadraticgc <- lmer(vag_length_1 ~ Timepoint_num + gyncancer+
+                               gyncancer*Timepoint_num+
+                          I(Timepoint_num^2) + (1 | `Study ID`), 
+                        data = baseline_2yrfsfi) #check quadratic time
+summary(model_quadraticgc)
+shapiro.test(residuals(model_quadraticgc))
+
+#compare linear/quadratic time model fits with a likelihood ratio test
+anova(modelgc, model_quadraticgc)
+#vaginal diameter
+#model 3 - baseline to 2 years
+model3sgc <- lmer(stenosis_1 ~ Timepoint_num + gyncancer*Timepoint_num+
+                       gyncancer+(1 | `Study ID`), 
+              data = baseline_2yrfsfi)
+summary(model3sgc)
+shapiro.test(residuals(model3sgc))
+
+model3s_quadraticgc <- lmer(stenosis_1 ~ Timepoint_num + 
+                                 gyncancer*Timepoint_num+
+                       gyncancer+
+                          I(Timepoint_num^2) + (1 | `Study ID`), 
+                        data = baseline_2yrfsfi) #check quadratic time
+summary(model3s_quadraticgc)
+shapiro.test(residuals(model3s_quadraticgc))
+
+#compare linear/quadratic time model fits with a likelihood ratio test
+anova(model3sgc, model3s_quadraticgc)
+#total fsfi
+model1fgc <- lmer(fsfi_total ~ Timepoint_num +gyncancer*Timepoint_num+
+                       gyncancer+ (1 | `Study ID`), 
+              data = baseline_2yrfsfi)
+summary(model1fgc)
+```
+
+#Radiation Dose as a covariate
+```{r}
+baseline_2yrfsfi$radiation_treatment_type_enroll<- 
+  factor(baseline_2yrfsfi$radiation_treatment_type_enroll, 
+  levels = c("External Beam Alone","External Beam + Brachytherapy"))
+#vaginal length
+modelrd <- lmer(vag_length_1 ~ Timepoint_num + radiation_treatment_type_enroll +   
+                  radiation_treatment_type_enroll*Timepoint_num+
+                     (1 | `Study ID`), 
+              data = baseline_2yrfsfi)
+summary(modelrd)
+shapiro.test(residuals(modelrd))
+
+model_quadraticrd <- lmer(vag_length_1 ~ Timepoint_num + radiation_treatment_type_enroll+
+                               radiation_treatment_type_enroll*Timepoint_num+
+                          I(Timepoint_num^2) + (1 | `Study ID`), 
+                        data = baseline_2yrfsfi) #check quadratic time
+summary(model_quadraticrd)
+shapiro.test(residuals(model_quadraticrd))
+
+#compare linear/quadratic time model fits with a likelihood ratio test
+anova(modelrd, model_quadraticrd)
+#vaginal diameter
+#model 3 - baseline to 2 years
+model3srd <- lmer(stenosis_1 ~ Timepoint_num + radiation_treatment_type_enroll*Timepoint_num+
+                       radiation_treatment_type_enroll+(1 | `Study ID`), 
+              data = baseline_2yrfsfi)
+summary(model3srd)
+shapiro.test(residuals(model3srd))
+
+model3s_quadraticrd <- lmer(stenosis_1 ~ Timepoint_num + 
+                                 radiation_treatment_type_enroll*Timepoint_num+
+                       radiation_treatment_type_enroll+
+                          I(Timepoint_num^2) + (1 | `Study ID`), 
+                        data = baseline_2yrfsfi) #check quadratic time
+summary(model3s_quadraticrd)
+shapiro.test(residuals(model3s_quadraticrd))
+
+#compare linear/quadratic time model fits with a likelihood ratio test
+anova(model3srd, model3s_quadraticrd)
+#total fsfi
+model1frd <- lmer(fsfi_total ~ Timepoint_num +radiation_treatment_type_enroll*Timepoint_num+
+                       radiation_treatment_type_enroll+ (1 | `Study ID`), 
+              data = baseline_2yrfsfi)
+summary(model1frd)
+```
+
+#Menopausal Status as a covariate
+```{r}
+baseline_2yrfsfi$`Menopause Status_enroll`<- 
+  factor(baseline_2yrfsfi$`Menopause Status_enroll`, 
+  levels = c("Pre-menopausal","Post-menopausal"))
+#vaginal length
+modelms <- lmer(vag_length_1 ~ Timepoint_num + `Menopause Status_enroll` +   
+                  `Menopause Status_enroll`*Timepoint_num+
+                     (1 | `Study ID`), 
+              data = baseline_2yrfsfi)
+summary(modelms)
+shapiro.test(residuals(modelms))
+
+model_quadraticms <- lmer(vag_length_1 ~ Timepoint_num + `Menopause Status_enroll`+
+                               `Menopause Status_enroll`*Timepoint_num+
+                          I(Timepoint_num^2) + (1 | `Study ID`), 
+                        data = baseline_2yrfsfi) #check quadratic time
+summary(model_quadraticms)
+shapiro.test(residuals(model_quadraticms))
+#random slopes
+model_quadraticmsrs <- lmer(vag_length_1 ~ Timepoint_num + `Menopause Status_enroll`+
+                               `Menopause Status_enroll`*Timepoint_num+
+                          I(Timepoint_num^2) + (Timepoint_num | `Study ID`), 
+                        data = baseline_2yrfsfi) #check quadratic time
+summary(model_quadraticmsrs)
+
+#compare linear/quadratic time model fits with a likelihood ratio test
+anova(modelms, model_quadraticms)
+#vaginal diameter
+#model 3 - baseline to 2 years
+model3sms <- lmer(stenosis_1 ~ Timepoint_num + `Menopause Status_enroll`*Timepoint_num+
+                       `Menopause Status_enroll`+(1 | `Study ID`), 
+              data = baseline_2yrfsfi)
+summary(model3sms)
+shapiro.test(residuals(model3sms))
+
+model3s_quadraticms <- lmer(stenosis_1 ~ Timepoint_num + 
+                                 `Menopause Status_enroll`*Timepoint_num+
+                       `Menopause Status_enroll`+
+                          I(Timepoint_num^2) + (1 | `Study ID`), 
+                        data = baseline_2yrfsfi) #check quadratic time
+summary(model3s_quadraticms)
+shapiro.test(residuals(model3s_quadraticms))
+
+#compare linear/quadratic time model fits with a likelihood ratio test
+anova(model3sms, model3s_quadraticms)
+#total fsfi
+model1fms <- lmer(fsfi_total ~ Timepoint_num +`Menopause Status_enroll`*Timepoint_num+
+                       `Menopause Status_enroll`+ (1 | `Study ID`), 
+              data = baseline_2yrfsfi)
+summary(model1fms)
+```
+
+#Dilator and Sexual Activity as a covariate
+```{r}
+baseline_2yrfsfi$dilator_sexual<- 
+  factor(baseline_2yrfsfi$dilator_sexual, 
+  levels = c("0","1"))
+#vaginal length
+modelds <- lmer(vag_length_1 ~ Timepoint_num + dilator_sexual +   
+                  dilator_sexual*Timepoint_num+
+                     (1 | `Study ID`), 
+              data = baseline_2yrfsfi)
+summary(modelds)
+shapiro.test(residuals(modelds))
+
+model_quadraticds <- lmer(vag_length_1 ~ Timepoint_num + dilator_sexual+
+                               dilator_sexual*Timepoint_num+
+                          I(Timepoint_num^2) + (1 | `Study ID`), 
+                        data = baseline_2yrfsfi) #check quadratic time
+summary(model_quadraticds)
+shapiro.test(residuals(model_quadraticds))
+
+#compare linear/quadratic time model fits with a likelihood ratio test
+anova(modelds, model_quadraticds)
+#vaginal diameter
+#model 3 - baseline to 2 years
+model3sds <- lmer(stenosis_1 ~ Timepoint_num + dilator_sexual*Timepoint_num+
+                       dilator_sexual+(1 | `Study ID`), 
+              data = baseline_2yrfsfi)
+summary(model3sds)
+shapiro.test(residuals(model3sds))
+
+model3s_quadraticds <- lmer(stenosis_1 ~ Timepoint_num + 
+                                 dilator_sexual*Timepoint_num+
+                       dilator_sexual+
+                          I(Timepoint_num^2) + (1 | `Study ID`), 
+                        data = baseline_2yrfsfi) #check quadratic time
+summary(model3s_quadraticds)
+shapiro.test(residuals(model3s_quadraticds))
+
+#compare linear/quadratic time model fits with a likelihood ratio test
+anova(model3sds, model3s_quadraticds)
+#total fsfi
+model1fds <- lmer(fsfi_total ~ Timepoint_num +dilator_sexual*Timepoint_num+
+                       dilator_sexual+ (1 | `Study ID`), 
+              data = baseline_2yrfsfi)
+summary(model1fds)
+#random slopes
+model1fdss <- lmer(fsfi_total ~ Timepoint_num +dilator_sexual*Timepoint_num+
+                       dilator_sexual+ (Timepoint_num | `Study ID`), 
+              data = baseline_2yrfsfi)
+summary(model1fdss)
+#compare no rs vs rs
+anova(model1fds, model1fdss)
+```
+
+#Visualize all covariates
+```{r}
+#length by smoker status
+baseline_2yrfsfi %>%
+  filter(!is.na(smoker_status_enroll)) %>%
+  group_by(Timepoint_num, smoker_status_enroll) %>%
+  summarise(mean_vag_length_1 = mean(vag_length_1, na.rm = TRUE), .groups = "drop") %>%
+  ggplot(aes(x = Timepoint_num, y = mean_vag_length_1, color = factor(smoker_status_enroll))) +
+  # geom_line(size = 1) +
+  geom_point() +
+  geom_line()+
+  labs(
+    x = "Timepoint (numeric)",
+    y = "Mean FSFI Total",
+    title = "FSFI Over Time by Recovery"
+  ) +
+  theme_minimal()
+#length by menopause status
+baseline_2yrfsfi %>%
+  filter(!is.na(`Menopause Status_enroll`)) %>%
+  group_by(Timepoint_num, `Menopause Status_enroll`) %>%
+  summarise(mean_vag_length_1 = mean(vag_length_1, na.rm = TRUE), .groups = "drop") %>%
+  ggplot(aes(x = Timepoint_num, y = mean_vag_length_1, color = factor(`Menopause Status_enroll`))) +
+  # geom_line(size = 1) +
+  geom_point() +
+  geom_line()+
+  labs(
+    x = "Timepoint (numeric)",
+    y = "Mean FSFI Total",
+    title = "FSFI Over Time by Recovery"
+  ) +
+  theme_minimal()
+```
+
+#relationship between fsfi and length/diameter
+```{r}
+#vaginal length
+modelvlfs <- lmer(fsfi_total ~ Timepoint_num + vag_length_1 +   
+                  vag_length_1*Timepoint_num+
+                     (1 | `Study ID`), 
+              data = baseline_2yrfsfi)
+summary(modelvlfs)
+shapiro.test(residuals(modelvlfs))
+
+model_quadraticvlfs <- lmer(fsfi_total ~ Timepoint_num + vag_length_1+
+                               vag_length_1*Timepoint_num+
+                          I(Timepoint_num^2) +(1 |`Study ID`), 
+                        data = baseline_2yrfsfi) #check quadratic time
+summary(model_quadraticvlfs)
+shapiro.test(residuals(model_quadraticvlfs))
+
+#compare linear/quadratic time model fits with a likelihood ratio test
+anova(modelvlfs, model_quadraticvlfs)
+#vaginal diameter
+#model 3 - baseline to 2 years
+model3svsfs <- lmer(fsfi_total ~ Timepoint_num + stenosis_1*Timepoint_num+
+                       stenosis_1+(1 | `Study ID`), 
+              data = baseline_2yrfsfi)
+summary(model3svsfs)
+shapiro.test(residuals(model3svsfs))
+
+model3s_quadraticvsfs <- lmer(fsfi_total ~ Timepoint_num + 
+                                 stenosis_1*Timepoint_num+
+                       stenosis_1+
+                          I(Timepoint_num^2) + (1 | `Study ID`), 
+                        data = baseline_2yrfsfi) #check quadratic time
+summary(model3s_quadraticvsfs)
+shapiro.test(residuals(model3s_quadraticvsfs))
+
+#compare linear/quadratic time model fits with a likelihood ratio test
+anova(model3svsfs, model3s_quadraticvsfs)
+
+#check random slopes diameter
+model3svsfsrs <- lmer(fsfi_total ~ Timepoint_num + stenosis_1*Timepoint_num+
+                       stenosis_1+(Timepoint_num | `Study ID`), 
+              data = baseline_2yrfsfi)
+summary(model3svsfsrs)
+shapiro.test(residuals(model3svsfsrs))
+anova(model3svsfs, model3svsfsrs)
+
+#check random slopes length
+modelvlfsrs <- lmer(fsfi_total ~ Timepoint_num + vag_length_1 +   
+                  vag_length_1*Timepoint_num+
+                     (Timepoint_num | `Study ID`), 
+              data = baseline_2yrfsfi)
+summary(modelvlfsrs)
+shapiro.test(residuals(modelvlfsrs))
+anova(modelvlfs, modelvlfsrs)
+```
+
+#logistic regression as predictive analysis for recovery
+```{r}
+library(Amelia)
+missmap(baseline_2yrfsfi, main = "Missing values vs observed")
+
+clean_baseline_2yrfsfi <- baseline_2yrfsfi %>%
+  filter(!is.na(recovery))
+#cancer type
+modelcancerpredict <- glm(recovery ~gyncancer,family=binomial,
+                          data=clean_baseline_2yrfsfi)
+summary(modelcancerpredict)
+
+#smoker status
+modelsspredict <- glm(recovery ~smoker_status_enroll,family=binomial,
+                          data=clean_baseline_2yrfsfi)
+summary(modelsspredict)
+
+#menopause
+#unadjusted
+modelmppredict <- glm(recovery ~ `Menopause Status_enroll`,family=binomial,
+                          data=clean_baseline_2yrfsfi)
+summary(modelmppredict)
+#adjusted by age
+modelmpapredict <- glm(recovery ~ `Menopause Status_enroll`+Age,family=binomial,
+                          data=clean_baseline_2yrfsfi)
+summary(modelmpapredict)
+
+#radiation dose
+modelrdpredict <- glm(recovery ~radiation_treatment_type_enroll,family=binomial,
+                          data=clean_baseline_2yrfsfi)
+summary(modelrdpredict)
+
+#dilator use
+modeldupredict <- glm(recovery ~dilator_use,family=binomial,
+                          data=clean_baseline_2yrfsfi)
+summary(modeldupredict)
+
+#dilator and sexual activity
+modeldsapredict <- glm(recovery ~dilator_sexual,family=binomial,
+                          data=clean_baseline_2yrfsfi, na.action = na.omit)
+summary(modeldsapredict)
+
+#sexual activity
+modelsapredict <- glm(recovery ~sexualactivity,family=binomial,
+                          data=clean_baseline_2yrfsfi, na.action = na.omit)
+summary(modelsapredict)
+```
+
+#code for plotting predicted lmer values
+```{r}
+# baseline_2yr$predicted <- predict(model_segment)
+# 
+# ggplot(baseline_2yr, aes(x = Timepoint_num, y = vag_length_1)) +
+#   geom_point(alpha = 0.4, position = position_jitter(width = 0.1)) +  # Raw data
+#   geom_smooth(method = "loess", span = 0.8, color = "blue", se = FALSE) +  # LOESS line
+#   geom_line(aes(y = baseline_2yr$predicted), color = "red", size = 1) +  # LMER predicted line
+#   labs(title = "Observed vs Predicted Vaginal Length",
+#        y = "Vaginal Length", x = "Timepoint (numeric)") +
+#   theme_minimal()
+```
+
+#redo fsfi total estimates to fix
+```{r}
+# clean stenosis data
+baseline_cleansten <- baseline_2yr %>%
+  filter(!is.na(stenosis_1), !is.na(Timepoint), !is.na(studyid))
+#unstructured
+fit1s <- gls(vag_length_1 ~ factor(Timepoint), data=baseline_cleansten, 
+            correlation = corSymm(form = ~ 1|studyid), weights = varIdent(form = ~ 1 | Timepoint))
+#try ar1 correlation with exponential covariance matrix
+fit_exps <- gls(
+  vag_length_1 ~ factor(Timepoint_num),
+  data = baseline_cleansten,
+  correlation = corExp(form = ~ Timepoint_num | studyid),  # exponential correlation
+  weights = varIdent(form = ~ 1 | Timepoint)
+)
+#try exchangeable correlation matrix
+#this should work as it is simpler than ar1
+#compare AIC with ar1
+fit_exchanges <- gls(
+  vag_length_1 ~ factor(Timepoint),
+  data = baseline_cleansten,
+  correlation = corCompSymm(form = ~ Timepoint | studyid),
+  weights = varIdent(form = ~ 1 | Timepoint)
+)
+
+#AIC
+AIC(fit_exps, fit_exchanges, fit1s)
+#fit_exp	15	571.6101		
+#fit_exchange	15	567.7510	
+#choose fit_exchange moving forward, lower AIC
+summary(fit_exchanges)
+library(emmeans)
+emms<-(emmeans(fit_exchanges, ~Timepoint))
+contrast(emms, method = "trt.vs.ctrl", ref = 1, adjust = "tukey")
+contrast(emms, method = "consec", adjust = "tukey")
+
+```
+
+#redo fsfi desire estimates to fix
+```{r}
+# clean stenosis data
+baseline_cleansten <- baseline_2yr %>%
+  filter(!is.na(stenosis_1), !is.na(Timepoint), !is.na(studyid))
+#unstructured
+fit1s <- gls(vag_length_1 ~ factor(Timepoint), data=baseline_cleansten, 
+            correlation = corSymm(form = ~ 1|studyid), weights = varIdent(form = ~ 1 | Timepoint))
+#try ar1 correlation with exponential covariance matrix
+fit_exps <- gls(
+  vag_length_1 ~ factor(Timepoint_num),
+  data = baseline_cleansten,
+  correlation = corExp(form = ~ Timepoint_num | studyid),  # exponential correlation
+  weights = varIdent(form = ~ 1 | Timepoint)
+)
+#try exchangeable correlation matrix
+#this should work as it is simpler than ar1
+#compare AIC with ar1
+fit_exchanges <- gls(
+  vag_length_1 ~ factor(Timepoint),
+  data = baseline_cleansten,
+  correlation = corCompSymm(form = ~ Timepoint | studyid),
+  weights = varIdent(form = ~ 1 | Timepoint)
+)
+
+#AIC
+AIC(fit_exps, fit_exchanges, fit1s)
+#fit_exp	15	571.6101		
+#fit_exchange	15	567.7510	
+#choose fit_exchange moving forward, lower AIC
+summary(fit_exchanges)
+library(emmeans)
+emms<-(emmeans(fit_exchanges, ~Timepoint))
+contrast(emms, method = "trt.vs.ctrl", ref = 1, adjust = "tukey")
+contrast(emms, method = "consec", adjust = "tukey")
+
+```

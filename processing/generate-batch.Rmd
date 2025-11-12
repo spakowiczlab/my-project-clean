@@ -1,0 +1,298 @@
+---
+title: "georgia processing"
+author: "Caroline Wheeler"
+date: "3/25/2024"
+output: html_document
+---
+
+```{r setup, include=FALSE, warning=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+
+library(tidyverse)
+```
+
+paths
+fastqs => /fs/ess/PDE0023/georgia/
+
+## get sample names
+```{r}
+# path for batch 1 - 1-8:32-62
+fastq.dir1.1 <- file.path("/fs", "ess", "PDE0023", "georgia", "batch1", "Samples1_8_and_32_62", "fastq")
+all.files <- list.files(fastq.dir1.1, pattern = "DSpak")
+snames <- gsub("_R.*$", "", all.files)
+batch1.1 <- unique(snames)
+
+# path for batch 1 - 9-31
+fastq.dir1.2 <- file.path("/fs", "ess", "PDE0023", "georgia", "batch1", "Samples_9_31", "fastq")
+all.files <- list.files(fastq.dir1.2, pattern = "DSpak")
+snames <- gsub("_R.*$", "", all.files)
+batch1.2 <- unique(snames)
+
+# path for batch 2 
+fastq.dir2 <- file.path("/fs", "ess", "PDE0023", "georgia", "fastqs")
+all.files <- list.files(fastq.dir2, pattern = "DSpak")
+snames <- gsub("_R.*$", "", all.files)
+batch2 <- unique(snames)
+
+# path for batch 3
+fastq.dir3 <- file.path("/fs", "ess", "PDE0023", "georgia", "batch3")
+all.files <- list.files(fastq.dir3, pattern = "DSpak")
+snames <- gsub("_R.*$", "", all.files)
+batch3 <- unique(snames)
+```
+
+## Trimmomatic
+```{r}
+make.trim.batch <- function(sampnames, fastq.dir){
+  #specify a location to save the job scripts
+  fileOut<-file(paste0("/fs/scratch/PDE0023/georgia/uniform-processing/batch-scripts/trim.sh"))
+  
+  # these two are getting the fastq files
+  fastq1 <- paste0(fastq.dir, "/${snames[$SLURM_ARRAY_TASK_ID]}_R1_001.fastq.gz")
+  fastq2 <- paste0(fastq.dir, "/${snames[$SLURM_ARRAY_TASK_ID]}_R2_001.fastq.gz")
+  
+  # The actual content in job scripts
+  writeLines(c("#!/bin/bash",
+               "#SBATCH --job-name=georgia_trim",
+               "#SBATCH --account=PDE0023",
+               "#SBATCH --time=10:00:00",
+               '#SBATCH --ntasks-per-node=28', 
+               "",
+               
+               #List sample names in a way that can be indexed
+               paste0("snames=('", paste(sampnames, collapse = "' '"), "')"),
+               "",
+               
+               # used previously on pitzer, won't work on ascend
+               # "module load python"
+               # just need to specify version
+               "module load python/3.12",
+               "module load trimmomatic/0.38",
+
+               
+               # #Make sure to install trimmomatic or fastp in the conda environment first
+               # "source activate trimmomatic",
+               # "",
+               # 
+               paste0("trimmomatic PE -phred33 -threads 8 ",
+                      fastq1,
+                      " ",
+                      fastq2,
+                      " /fs/scratch/PDE0023/georgia/uniform-processing/trimmed/paired/${snames[$SLURM_ARRAY_TASK_ID]}_R1_paired.fastq.gz",
+                      " /fs/scratch/PDE0023/georgia/uniform-processing/trimmed/unpaired/${snames[$SLURM_ARRAY_TASK_ID]}_R1_unpaired.fastq.gz",
+                      " /fs/scratch/PDE0023/georgia/uniform-processing/trimmed/paired/${snames[$SLURM_ARRAY_TASK_ID]}_R2_paired.fastq.gz",
+                      " /fs/scratch/PDE0023/georgia/uniform-processing/trimmed/unpaired/${snames[$SLURM_ARRAY_TASK_ID]}_R2_unpaired.fastq.gz",
+                      " ILLUMINACLIP:/users/PAS1695/whee57/Illumina_SmallRNA.fa:2:30:10",
+                      " LEADING:3 TRAILING:3 SLIDINGWINDOW:4:15 MINLEN:36"
+                      )
+              
+  ),
+  
+  fileOut
+  )
+  
+}
+```
+
+Note: need to update file output name if you want them to save as different files. 
+```{r}
+make.trim.batch(batch1.1, fastq.dir1.1)
+make.trim.batch(batch1.2, fastq.dir1.2)
+make.trim.batch(batch2, fastq.dir2)
+make.trim.batch(batch3, fastq.dir3)
+```
+
+## Check trimmomatic output 
+```{r}
+fastq.dir <- file.path("/fs", "scratch", "PDE0023", "georgia", "uniform-processing", "trimmed", "paired")
+all.files <- list.files(fastq.dir)
+snames <- gsub("_R.*$", "", all.files)
+snames <- unique(snames)
+
+trim.in <- c(batch1.1, batch1.2, batch2, batch3)
+setdiff(trim.in, snames)
+```
+Note there are four fastqs with the ending fq.gz
+Don't have permissions rename them on PDE, will write an individual batch job for each pair
+
+## make STAR batch job
+
+## STAR
+# Submit with 
+qsub -t 0-175 STAR_algn.pbs
+```{r pressure, echo=FALSE}
+## This function creates batch job scripts for STAR which aligns human reads
+make.alignment.batch <- function(sampnames){
+  #specify a location to save the job scripts
+  fileOut<-file(paste0("/fs/scratch/PDE0023/georgia/uniform-processing/batch-scripts/STAR_align.sh"))
+  
+  # these two are getting the fastq files - NEEDS ADJUSTED
+  fastq1 <- paste0(fastq.dir, "/${snames[$SLURM_ARRAY_TASK_ID]}_R1_paired.fastq.gz")
+  fastq2 <- paste0(fastq.dir, "/${snames[$SLURM_ARRAY_TASK_ID]}_R2_paired.fastq.gz")
+  
+  # The actual content in job scripts
+  writeLines(c("#!/bin/bash",
+               "#SBATCH --job-name=georgia_STAR",
+               "#SBATCH --account=PDE0023",
+               "#SBATCH --time=20:00:00",
+               '#SBATCH --ntasks-per-node=28', 
+               "",
+
+              #List sample names in a way that can be indexed
+               paste0("snames=('", paste(sampnames, collapse = "' '"), "')"),
+               "",
+               
+               "cd $TMPDIR",
+               
+               # just need to specify version
+               "module load python/3.12",
+               #"module load miniconda3/24.1.2-py310",
+               
+               #Make sure to install STAR in the conda environment first
+               "source activate aligners",
+               "",
+              
+                ## two passing map, filter score here is choosen after comparing the result from a series of numbers
+               paste0("STAR --genomeDir /fs/ess/PAS1695/db/star_GCF_000001405.40_GRCh38.p14/starIndex_pri",
+                      " --readFilesIn ", fastq1, " ", fastq2, " --runThreadN 28",
+                      " --genomeLoad NoSharedMemory --readFilesCommand zcat",
+                      " --outFileNamePrefix ${snames[$SLURM_ARRAY_TASK_ID]}",
+                      " --twopassMode Basic --quantMode GeneCounts",
+                      " --outSAMunmapped Within --outSAMtype BAM SortedByCoordinate"),
+               
+               #copy the gene count table into a designated location
+               paste0("cp ${snames[$SLURM_ARRAY_TASK_ID]}ReadsPerGene.out.tab /fs/scratch/PDE0023/georgia/uniform-processing/star-out/${snames[$SLURM_ARRAY_TASK_ID]}.out.tab"),
+               "",
+
+               "conda deactivate",
+               # previously in OSC environment, but now need to install 
+               "source activate bam2fastq",
+               # already in OSC environment
+               "module load samtools/1.21",
+               "",
+              
+                # Get unmapped reads from STAR bam output
+               paste0("samtools view -b -f 12 -F 0x100 --threads 28 ",
+                      "${snames[$SLURM_ARRAY_TASK_ID]}Aligned.sortedByCoord.out.bam >",
+                      " unmapped.BAM"),
+               "",
+
+               #sort unmapped bam and then convert it to fastqs
+               paste0("samtools sort -n --output-fmt BAM --threads 28 -o",
+                      " unmapped.qsort",
+                      " unmapped.BAM"),
+               "",
+               paste0("bam2fastq -o /fs/scratch/PDE0023/georgia/uniform-processing/unmapped-fastqs/${snames[$SLURM_ARRAY_TASK_ID]}#.fastq unmapped.qsort"),
+               "",
+
+               paste0("samtools flagstat --threads 28 ${snames[$SLURM_ARRAY_TASK_ID]}Aligned.sortedByCoord.out.bam",
+                    " > /fs/scratch/PDE0023/georgia/uniform-processing/STAR-align-stats/${snames[$SLURM_ARRAY_TASK_ID]}.txt")
+               
+  ),
+  
+  fileOut
+  )
+  
+}
+```
+
+write STAR batch job
+```{r}
+make.alignment.batch(snames)
+```
+
+
+## check which fastqs didnt make it through STAR
+```{r}
+fastq.dir.star <- file.path("/fs", "scratch", "PDE0023", "georgia", "uniform-processing", "unmapped-fastqs")
+all.files.post <- list.files(fastq.dir.star , pattern = "DSpak")
+snames.fastqs <- substr(all.files.post, 0, nchar(all.files.post)-8)
+samples.post <- unique(snames.fastqs)
+
+setdiff(snames, samples.post)
+```
+
+## identify index of problem fastq from batch 2 
+```{r}
+which(snames == "DSpakowicz007_131_292_231215_S62") - 1 
+```
+
+## k2b
+# note this is way too much time for most samples, but one didn't make it through after 40hrs..
+```{r}
+##This function makes another batch job script to assign taxonomy for reads not mapped to human in STAR
+make.k2b.batch <- function(sampnames){
+  
+  #assign a location for output scripts
+  fileOut<-file(paste0("/fs/scratch/PDE0023/georgia/uniform-processing/batch-scripts/krakenuniq-bracken.sh"))
+  
+  #actual content in the script
+  writeLines(c("#!/bin/bash",
+               "#SBATCH --job-name=georgia_krakenuniq_bracken",
+               "#SBATCH --account=PDE0023",
+               "#SBATCH --time=70:00:00",
+               '#SBATCH --cpus-per-task=8',
+               '#SBATCH --mem=32G',
+               "",
+               
+               #List our important info in a way that can be indexed
+               paste0("snames=('", paste(sampnames, collapse = "' '"), "')"),
+              
+               "",
+               # change path
+               "cd /fs/scratch/PDE0023/georgia/uniform-processing/unmapped-fastqs",
+               "module load python/3.12",
+               
+               "source activate krakenuniq",
+               "",
+               
+               #krakenuniq + change paths
+               paste0("krakenuniq --report-file /fs/scratch/PDE0023/georgia/uniform-processing/kreports/${snames[$SLURM_ARRAY_TASK_ID]}.txt",
+               " --db /fs/ess/PAS1695/globus/exorien_dbs/krakenuniq_exotic --threads $SLURM_CPUS_PER_TASK",
+               " --output /fs/scratch/PDE0023/georgia/uniform-processing/classified-sequences/${snames[$SLURM_ARRAY_TASK_ID]}.txt",
+               " --paired /fs/scratch/PDE0023/georgia/uniform-processing/unmapped-fastqs/${snames[$SLURM_ARRAY_TASK_ID]}_1.fastq /fs/scratch/PDE0023/georgia/uniform-processing/unmapped-fastqs/${snames[$SLURM_ARRAY_TASK_ID]}_2.fastq"),
+               
+              "",
+              #bracken + change paths
+              paste0("bracken -i /fs/scratch/PDE0023/georgia/uniform-processing/kreports/${snames[$SLURM_ARRAY_TASK_ID]}.txt",
+              " -o /fs/scratch/PDE0023/georgia/uniform-processing/bracken-out/${snames[$SLURM_ARRAY_TASK_ID]}.txt",
+              " -d /fs/ess/PAS1695/globus/exorien_dbs/krakenuniq_exotic -l S"),
+              ""
+  ),
+  
+  fileOut
+  )
+  
+}
+
+```
+
+## make k2b batch job
+```{r}
+make.k2b.batch(samples.post)
+```
+
+## Check krakenuniq + bracken output
+```{r}
+fastq.dir.krak <- file.path("/fs", "scratch", "PDE0023", "georgia", "uniform-processing", "bracken-out")
+all.files.krak <- list.files(fastq.dir.krak , pattern = "DSpak")
+snames.krak <- gsub(".txt","", all.files.krak)
+samples.krak <- unique(snames.krak)
+
+setdiff(samples.post, samples.krak)
+diff <- setdiff(samples.post, samples.krak)
+
+make.k2b.batch(diff)
+```
+
+## identify index of fastqs that ran out of time
+```{r}
+which(samples.post == "DSpakowicz007_C4T12_294_231222_S43") - 1 
+
+result0 <- lapply(diff, function(q) which(samples.post == q) - 1)
+names(result0) <- diff
+result0
+```
+
+previously ~30 samples probably due to time limit
+Now just DSpakowicz007_C4T12_294_231222_S43 didn't even make it at 80 hrs......

@@ -1,0 +1,223 @@
+---
+title: "modeling for Naa thesis"
+author: "Caroline Wheeler"
+date: "2/19/2024"
+output: html_document
+---
+
+We have 35 Baseline samples
+
+Have clinical variable of interest at baseline and 1 month AND have baseline sample:
+  FSFI total score - 16 
+  length -
+  stenosis - 
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+
+library(tidyverse)
+library(exoticpackage)
+library(glmm)
+library(broom)
+library(rlist)
+```
+
+## Load data
+
+```{r}
+# taxonomic data
+taxa <- read.csv("/fs/ess/PAS1695/projects/georgia/Lester_georgia-processing/data_0.66/relative-abundance.csv")
+
+# sample key
+key <- read.csv("../data/derived/2022-05-25_RNAseq_run1_sample-key_w-timepoints.csv")
+
+# clinical vars of interest - binary
+binvars <- read.csv("../data/binary_variables.csv")
+
+# clincal covariates
+clin <- read.csv("../data/cleaned-demographics.csv")
+```
+
+## Formatting
+
+get baseline samples
+```{r}
+key <- key %>%
+  filter(Timepoint == "Baseline") %>%
+  mutate(sample = gsub("_1.fastq", "", file.name))
+
+taxa <- taxa %>%
+  filter(sample %in% key$sample)
+
+mics.b <- taxa %>%
+  select(-microbe, -Taxonomy) %>%
+  pivot_longer(cols = domain:species, names_to = "Level", values_to = "term") %>%
+  left_join(key) %>%
+  dplyr::rename("record_id" = subNum) %>%
+  left_join(binvars) %>%
+  filter(!is.na(fsfi.bin)) %>%
+  select(sample, term, exo.ra, fsfi.bin)
+```
+
+long to wide for every taxonomic level in one DF
+```{r}
+exoRAtowide <- function(data, taxlev){
+  tmp <- data
+  tmp$Taxa <- tmp[[taxlev]]
+  tmp.wide<- tmp %>%
+    dplyr::filter(!is.na(Taxa)) %>%
+    group_by(sample, Taxa) %>%
+    summarise(ra = sum(exo.ra, na.rm = T)) %>%
+    spread(key = "Taxa", value = "ra")
+  
+  tmp.wide[is.na(tmp.wide)] <- 0
+  return(tmp.wide)
+}
+
+exoToDF <- function(taxalevels = c("domain", "kingdom", "phylum", "class", 
+                                    "order", "family", "genus", "species"), 
+                     data){
+  w.ls <- lapply(taxalevels, function(x) exoRAtowide(data, x))
+  w.df <- reduce(w.ls, function(x,y) left_join(x,y)) 
+  return(w.df)
+}
+
+exo.w <- exoToDF(data = taxa)
+```
+clinical vars of interest 
+```{r}
+fsfi <- binvars %>%
+  select(record_id, fsfi.bin) %>%
+  dplyr::rename("bin" = fsfi.bin) %>%
+  filter(!is.na(bin))
+```
+
+
+format model input
+```{r}
+exo.zv <- unlist(lapply(exo.w[,-1], var))
+names(subset(exo.zv, exo.zv == 0))
+microbes <- names(exo.w[,-1])
+
+modin <- key %>%
+  left_join(exo.w) %>%
+  dplyr::rename("record_id" = subNum) %>%
+  left_join(fsfi) %>%
+  select(-c(ptID:Timepoint)) %>%
+  filter(!is.na(bin)) %>%
+  mutate(bin.code = ifelse(bin == "Worsened", 1, 0))
+```
+
+## Analysis
+```{r}
+capture.models.univ <- function(outcome, lfun, modin.dat){
+  mods.list <- lapply(microbes, function(x)
+    try({glm(as.formula(paste0(outcome, " ~ `", x, "`")), 
+             family = lfun,
+             data = modin.dat) %>%
+        tidy()})
+  )
+  
+  mods.list.clean <- list.clean(mods.list, function(x) is.null(x))
+  mods.df <- bind_rows(mods.list.clean)
+  return(mods.df)
+}
+```
+
+```{r, warning=FALSE}
+g.res <- capture.models.univ("bin.code", "binomial", modin)
+g.res <- g.res %>%
+  filter(term != "(Intercept)") %>%
+  mutate(padj = p.adjust(p.value, method = "bonferroni"))
+```
+
+get rid of '' on the species names before saving
+```{r}
+g.res <- g.res %>%
+  mutate(term = gsub("`", "", term))
+```
+
+calculate log2foldchange
+```{r}
+calcFoldChange <- function(res){
+  res <- res %>%
+    select(-bin) %>%
+    pivot_longer(-c("sample", "bin.code"), names_to = "term", values_to = "relabun") %>%
+    group_by(bin.code, term) %>%
+    summarise(gmean = mean(relabun)) %>%
+    mutate(bin.code = paste0("b", bin.code)) %>%
+    pivot_wider(names_from = bin.code, values_from = gmean) %>%
+    mutate(log2fc = log(b1/b0, base = 2)) %>%
+    select(term, log2fc)
+  return(res)
+}
+
+points.foldchange <- calcFoldChange(modin)
+```
+
+combine model ouput and log2foldchange
+```{r}
+res <- g.res %>%
+  left_join(points.foldchange) %>%
+  distinct() %>%
+  filter(!is.na(p.value))
+```
+
+```{r}
+write.csv(res, "../data/univariate-modeling.csv", row.names = F)
+```
+
+# Modeling + clinical vars
+
+## Analysis
+```{r}
+capture.models.multi <- function(outcome, lfun, modin.dat){
+  mods.list <- lapply(microbes, function(x)
+    try({glm(as.formula(paste0(outcome, " ~ `", x, "` + Cancer.Diagnosis + Menopausal.Status + Radiation.Treatment.Type")), 
+             family = lfun,
+             data = modin.dat) %>%
+        tidy()})
+  )
+  
+  mods.list.clean <- list.clean(mods.list, function(x) is.null(x))
+  mods.df <- bind_rows(mods.list.clean)
+  return(mods.df)
+}
+```
+
+```{r}
+clin <- clin %>%
+  rename(subNum = record_id) %>%
+  left_join(key) %>%
+  select(sample, Cancer.Diagnosis, Menopausal.Status, Radiation.Treatment.Type) %>%
+  mutate(Menopausal.Status = ifelse(Menopausal.Status == "Yes", 1, ifelse(Menopausal.Status == "No", 0, NA)),
+         Radiation.Treatment.Type = ifelse(Radiation.Treatment.Type == "External beam + brachytherapy", 1, 0))
+
+modin.clin <- modin %>%
+  right_join(clin)
+```
+
+```{r, warning=FALSE}
+g.res <- capture.models.multi("bin.code", "binomial", modin.clin)
+g.res <- g.res %>%
+  filter(!str_detect(term, "(Intercept)|Cancer.Diagnosis|Menopausal.Status|Radiation.Treatment.Type")) %>%
+  mutate(padj = p.adjust(p.value, method = "bonferroni"))
+```
+
+get rid of '' on the species names before saving
+```{r}
+g.res <- g.res %>%
+  mutate(term = gsub("`", "", term))
+```
+
+combine model ouput and log2foldchange
+```{r}
+res <- g.res %>%
+  left_join(points.foldchange) %>%
+  distinct() %>%
+  filter(!is.na(p.value))
+```
+
+```{r}
+write.csv(res, "../data/multivariate-modeling.csv", row.names = F)
+```

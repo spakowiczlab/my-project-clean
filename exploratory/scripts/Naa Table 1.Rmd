@@ -1,0 +1,190 @@
+---
+title: "Naa Table 1"
+author: "Naa Dromo Korley"
+date: "2023-11-16"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+
+library(table1)
+library(tidyverse)
+library(readr)
+library(kableExtra)
+library(tableone)
+library(webshot2)
+```
+
+Note: For all of the data transformations remember the structure:
+
+new_df <- old_df %>%
+  function1() %>%
+  function2()
+  
+... if new_df has the same name as old_df you are replacing the former df with your newly changed one
+... you need to have %>% before a function
+... can include any number of functions, 2 used here for example 
+
+read in data
+```{r}
+demographic <- read_csv("../data/demographic.csv")
+clinical <- read_csv("../data/clinical.csv")
+key <- read.csv("../data/derived/2022-05-25_RNAseq_run1_sample-key_w-timepoints.csv")
+binary <- read_csv("../data/binary_variables.csv")
+# Naa to do: read in the CSV with the sample key as you did in the histogram script
+
+# Naa to do: read in the CSV with binary variables of interest
+
+```
+
+combine data
+```{r}
+clean.dem <- merge(demographic, clinical, by= "Study ID")
+```
+
+filter to baseline samps
+```{r}
+key.baseline <- 
+  key %>%
+  filter(Timepoint == "Baseline")
+
+clean.m <- 
+  clean.dem %>%
+  filter(`Study ID` %in% key.baseline$subNum) 
+
+# Naa to do: filter key dataframe and then clean.dem so that it only includes participants for whom we have baseline samples
+# This is the exact same concept as what you did for the histograms
+# you should have 35 samples (rows) in clean.dem after you filter 
+
+```
+
+join with clinical variables of interest
+```{r}
+# Naa to do: Combine clean.dem with the table of binary variables you read in above 
+# for this to work the two data frames need to have a column in common to join by (same column name and same contents)
+# First use rename() to name the column in your clean.dem table from 'Study ID' so that it matches binary variable data frame
+
+clean.dem <- clean.dem %>%
+  rename(record_id = `Study ID`) %>%
+  right_join(binary)
+
+# Next, using a left_join(), combine clean.dem with the binary table
+
+```
+
+
+Create unified Race and Stage
+```{r}
+clean.dem <- clean.dem %>%
+# Note that there are no instances of Native, Pacific Islander, Middle Eastern, or Other so not included 
+# mutate Race
+  mutate(Race = ifelse(`How would you describe yourself? (choice=White)` == "Checked", "White",
+                       ifelse(`How would you describe yourself? (choice=Black or African American)` == "Checked", "Black or African American",
+                              ifelse(`How would you describe yourself? (choice=Asian)` == "Checked", "Asian", 
+                                     ifelse(`How would you describe yourself? (choice=Hispanic, Latino or Spanish origin)` == "Checked", "Hispanic, Latino or Spanish origin", "Unknown")))),
+# mutate Stage
+         Stage = coalesce(Stage...5, Stage...6, Stage...7, Stage...8, Stage...9),
+Income= ifelse(`What is your total household income?`%in% c("Less than $10,000", "$20,000 to $29,999","$10,000 to $19,999"),"<$30,000",
+               ifelse(`What is your total household income?`%in% c("$30,000 to $39,999", "$50,000 to $59,999", "$60,000 to $69,999","$70,000 to $79,999", "$80,000 to $89,999"), " $30,000-$89,999",
+                      ifelse(`What is your total household income?` %in% c("$90,000 to $99,999", "$100,000 to $149,999","$150,000 or more"), "90,000 or more", NA))),
+Stage = ifelse(grepl("IV", Stage), "Stage IV",
+               ifelse(grepl("III", Stage), "Stage III",
+                      ifelse(grepl("II", Stage), "Stage II",
+                             ifelse(grepl("I", Stage), "Stage I", NA)))))
+  
+# Consider using rename() here to rename columns  
+  
+# clean up df by selecting variables of interest by column name 
+  # select(`Study ID`, Age, Race, `What is your highest level of education completed?`, `What is your total household income?`, `How many children do you have?`, `Do you have a partner/spouse?`, `Employment status`, `Cancer Diagnosis`, Stage, `Oncology Treatment Plan`, `Radiation Treatment Type`, `Smoker Status`, `Menopausal Status`)
+```
+
+CW commented out the previous race formatting, using combined race variable from above instead 
+
+Other thoughts - could combine income levels into fewer categories, same with #children
+Could also consider making age a categorical variable, i.e. 25-35, ... , 85+
+decide which other variables make sense to include, whats important to the scientific question or could be considered a confounder? 
+```{r}
+# clean.dem$`How would you describe yourself? (choice=White)`<-
+# factor(demographic$`How would you describe yourself? (choice=White)`, levels=c("Checked","Unchecked"),
+#          labels=c("White", 
+#                   NA))
+# 
+#  clean.dem$`How would you describe yourself? (choice=Hispanic, Latino or Spanish origin)`<-
+# factor(demographic$`How would you describe yourself? (choice=Hispanic, Latino or Spanish origin)`, levels=c("Checked","Unchecked"),
+#          labels=c("Hispanic, Latino or Spanish origin", 
+#                   NA))
+#  
+#  clean.dem$`How would you describe yourself? (choice=Black or African American)`<-
+# factor(demographic$`How would you describe yourself? (choice=Black or African American)`, levels=c("Checked","Unchecked"),
+#          labels=c("Black or African American", 
+#                   NA))
+# 
+#  clean.dem$`How would you describe yourself? (choice=Asian)`<-
+# factor(demographic$`How would you describe yourself? (choice=Asian)`, levels=c("Checked","Unchecked"),
+#          labels=c("Asian", 
+#                   NA))
+#  
+#  clean.dem$`How would you describe yourself? (choice=American Indian or Alaskan Native)`<-
+# factor(demographic$`How would you describe yourself? (choice=American Indian or Alaskan Native)`, levels=c("Checked","Unchecked"),
+#          labels=c("American Indian or Alaskan Native", 
+#                   NA))
+#  
+#  clean.dem$`How would you describe yourself? (choice=Middle Eastern or Northern African)`<-
+# factor(demographic$`How would you describe yourself? (choice=Middle Eastern or Northern African)`, levels=c("Checked","Unchecked"),
+#          labels=c("Middle Eastern or Northern African", 
+#                   NA))
+#  
+#  clean.dem$`How would you describe yourself? (choice=Native Hawaiian or Pacific Islander)`<-
+# factor(demographic$`How would you describe yourself? (choice=Native Hawaiian or Pacific Islander)`, levels=c("Checked","Unchecked"),
+#          labels=c("Native Hawaiian or Pacific Islander", 
+#                   NA))
+# 
+# clean.dem$`How would you describe yourself? (choice=Other race, ethnicity or origin)`<-
+# factor(demographic$`How would you describe yourself? (choice=Other race, ethnicity or origin)`, levels=c("Checked","Unchecked"),
+#          labels=c("Other race, ethnicity or origin", 
+#                   NA))
+
+label(clean.dem$`What is your highest level of education completed?`)    <- "Education Level"
+label(clean.dem$`Do you have a partner/spouse?`) <- "Marital Status"
+label(clean.dem$Race) <- "Race/Ethnicity"
+
+output <- table1(~ Age + `What is your highest level of education completed?`+ `Income`+ `Do you have a partner/spouse?`+ `Employment status`+ `Cancer Diagnosis`+ `Stage`+ `Smoker Status`+ `Menopausal Status`+ Race, data=clean.dem)
+output
+```
+
+stratified version
+```{r}
+output2 <- table1(~ Age + `What is your highest level of education completed?`+ `Income`+ `Do you have a partner/spouse?`+ `Employment status`+ `Cancer Diagnosis`+ `Stage`+ `Smoker Status`+ `Menopausal Status`+ Race | fsfi.bin, data=clean.dem)
+output2
+```
+
+save table1
+```{r}
+# t1kable(output) %>%
+#   kable_classic(full_width = F, html_font = "Cambria") %>%
+#   save_kable(file = "../figures/table1.png")
+# 
+# t1kable(output2) %>%
+#   kable_classic(full_width = F, html_font = "Cambria") %>%
+#   save_kable(file = "../figures/table1-stratified.png")
+```
+
+stratified table 1 with p-values
+```{r}
+myvars <- c("Age","What is your highest level of education completed?", "Income" , "Race"  , "Stage"   , "Menopausal Status" , "Do you have a partner/spouse?" , "Cancer Diagnosis" , "Radiation Treatment Type"  )
+
+catvars <- c("What is your highest level of education completed?", "Income", "fsfi.bin" , "Race"  , "Stage" , "Menopausal Status"  , "Do you have a partner/spouse?", "Cancer Diagnosis" ,  "Radiation Treatment Type" )
+
+tab1 <- CreateTableOne(vars = myvars,strata = "fsfi.bin",data = clean.dem,factorVars = catvars)
+tab1
+```
+
+save cleaned demographic and clinical info for modeling
+```{r}
+clean.dem <- clean.dem %>%
+  select(record_id, Age, `Cancer Diagnosis`, `Smoker Status`, Stage, Race, Income, `Menopausal Status`, `Radiation Treatment Type`)
+
+write.csv(clean.dem, file = "../data/cleaned-demographics.csv", row.names = F)
+```
+

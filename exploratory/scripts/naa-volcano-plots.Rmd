@@ -1,0 +1,61 @@
+---
+title: "Naa thesis - volcano plots"
+author: "Caroline Wheeler"
+date: "2/5/2024"
+output: html_document
+---
+
+load necessary libraries here
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+
+library(ggplot2)
+library(ggrepel)
+library(tidyverse)
+```
+
+read in data
+- univariate modeling results are in "../data/univariate-modeling.csv"
+- multivariate modeling results are in "../data/multivariate-modeling.csv"
+- phylum labels are in "../data/phylum-labels.csv"
+```{r}
+univmod <- read.csv("../data/univariate-modeling.csv")
+phylum <- read.csv("../data/phylum-labels.csv")
+```
+
+1. Use mutate() with an ifelse() to create a new column called 'mlabel' (to match to mlabel in phylum) that takes the value of 'term' if p.value < whatever cutoff you decide, NA otherwise. Let's try p-value < 0.09.
+2. left_join() to the data of phylum labels 
+```{r}
+univmod<- univmod %>% 
+  mutate(mlabel= if_else(p.value < 0.09, term, NA))%>%
+  left_join(phylum)
+```
+
+Make the volcano plot 
+x = estimate
+y = -log10(p.value)
+
+Add other plot details as you see fit, can refer to your previous volcano plot code
+```{r}
+univmod %>%
+  ggplot( aes(x=estimate, y=-log10(p.value) , label = mlabel )) +
+  geom_point(color = "honeydew4") +
+  geom_text_repel()+
+  geom_point( aes(x=estimate, y=-log10(p.value), color = "coral4")) +
+  theme_bw() +
+  theme(legend.position = "none")
+```
+
+This plot works but it looks pretty funky with the all the points along the x-axis. 
+Let's clean it up by filtering to p-values less than some large cut off close to 1 (try some different cut offs and see what works)
+```{r}
+univmod %>%
+  filter(p.value < 0.9) %>%
+  ggplot( aes(x=estimate, y=-log10(p.value) , label = mlabel )) +
+  geom_point(color = "honeydew4") +
+  geom_text_repel() +
+  geom_point( aes(x=estimate, y=-log10(p.value), color = phylum)) +
+  theme_bw()
+
+ggsave(filename = "../figures/volcanoplot.png" ,width = 10, height = 6)
+```

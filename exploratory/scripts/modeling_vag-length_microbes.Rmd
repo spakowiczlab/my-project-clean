@@ -1,0 +1,289 @@
+---
+title: "Modeling Vaginal length and Microbes"
+author: "Yogita Mehra"
+date: "`r Sys.Date()`"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+
+library(tidyverse)
+library(readxl)
+library(lme4)
+library(lmerTest)
+```
+
+# Read in the data
+
+## Clinical
+
+```{r}
+# clin <-  readxl::read_xlsx("../data/derived/GEORGIA Data 11.14.24/GEORGIA-GynEvaluation_2024-11-07.xlsx", sheet = 2)
+# 
+# head(clin)
+```
+
+
+```{r}
+genera <- readRDS("../data/genera-counts.RDS")
+```
+
+```{r}
+#mics <- read_csv("/fs/ess/PAS1695/projects/georgia/data/2024-05-23_counts-taxonomy.csv") 
+```
+
+
+```{r}
+clin <- readRDS("../data/clinical_3mics.RDS")
+
+```
+
+```{r}
+# key <- read_csv("../data/derived/2024-11-14_samplekey.csv") 
+```
+
+# Process and join
+
+Add a column to the clinical data for `Timepoint` that matches the formatting in the key.
+
+```{r}
+# clin_clean <- 
+#   clin %>%
+#   mutate(Timepoint = redcap_event_name %>%
+#            gsub("baseline_arm_1", "Baseline", .) %>%
+#            gsub("1_month_arm_1", "1 month", .) %>%
+#            gsub("3_month_arm_1", "3 month", .) %>%
+#            gsub("6_month_arm_1", "6 month", .) %>%
+#            gsub("12_month_arm_1", "12 month", .) %>%
+#            gsub("18_month_arm_1", "18 month", .) %>%
+#            gsub("24_month_arm_1", "24 month", .)) %>% 
+#   mutate(Timepoint = fct_relevel(Timepoint, c("Baseline", 
+#                                               "1 month", 
+#                                               "3 month",
+#                                               "6 month",
+#                                               "12 month",
+#                                               "18 month",
+#                                               "24 month")
+#                                  )
+#          ) %>% 
+#   mutate(time = case_when(Timepoint == "Baseline" ~ 0,
+#                           Timepoint == "1 month" ~ 1,
+#                           Timepoint == "3 month" ~ 3,
+#                           Timepoint == "6 month" ~ 6,
+#                           Timepoint == "12 month" ~ 12,
+#                           Timepoint == "18 month" ~ 18,
+#                           Timepoint == "24 month" ~ 24))
+# 
+# 
+# clin_clean %>% 
+#   ggplot(aes(x = Timepoint)) +
+#   geom_histogram(stat = "count") +
+#   theme_bw()
+```
+
+
+```{r}
+# clin_clean %>% 
+#   ggplot(aes(x = time)) +
+#   geom_histogram(stat = "count") +
+#   theme_bw()
+```
+
+
+```{r}
+# dim(clin_clean)
+# dim(key)
+# 
+# clin.samp <- 
+#   clin_clean %>% 
+#   left_join(key)
+```
+
+## Reformat the microbe table 
+
+First we'll aggregate to the genus level
+
+```{r}
+# genera <- 
+#   mics %>% 
+#   group_by(sample, genus) %>% 
+#   summarize(gcounts = sum(counts)) %>% 
+#   select(sample, genus, gcounts) %>% 
+#   filter(grepl("Candida$|Lactobacillus$|Prevotella$", genus)) %>% 
+#   pivot_wider(id_cols = sample, 
+#               names_from = genus,
+#               values_from = gcounts) %>% 
+#   mutate(lp.ratio = g__Lactobacillus / g__Prevotella)
+# 
+# head(genera)
+```
+
+```{r}
+# clin.samp.mic <- 
+#   clin.samp %>% 
+#   left_join(genera)
+# 
+# saveRDS(clin.samp.mic,
+#         file = "../data/clinical_3mics.RDS")
+```
+
+
+# Model 
+
+
+```{r}
+lme0 <- lmer(vagina_length_clean ~ time  + (1|ptID), 
+             data = clin)
+
+summary(lme0)
+
+clin %>%
+  ggplot(aes(x = time, y = vagina_length_clean)) +
+  geom_line(aes(color = ptID), show.legend = FALSE) +
+  stat_smooth()
+```
+
+```{r}
+lme1 <- lmer(lp.ratio ~ time  + (1|ptID), 
+             data = clin)
+
+summary(lme1)
+
+summary(lm(lp.ratio~time, data = clin))
+```
+
+```{r}
+lme2 <- lmer(g__Candida ~ time  + (1|ptID), 
+             data = clin)
+
+summary(lme2)
+
+summary(lm(g__Candida~time, data = clin))
+```
+
+```{r}
+lme3 <- lmer(g__Lactobacillus ~ time  + (1|ptID), 
+             data = clin)
+
+summary(lme3)
+
+summary(lm(g__Lactobacillus~time, data = clin))
+```
+
+```{r}
+lme4 <- lmer(g__Prevotella ~ time  + (1|ptID), 
+             data = clin)
+
+summary(lme4)
+
+summary(lm(g__Prevotella~time, data = clin))
+```
+
+```{r}
+lme5 <- lmer(vuas_average_score ~ time  + (1|ptID), 
+             data = clin)
+
+summary(lme5)
+
+clin %>%
+  ggplot(aes(x = time, y = vuas_average_score)) +
+  geom_line(aes(color = ptID), show.legend = FALSE) +
+  stat_smooth()
+```
+
+```{r}
+lme6 <- lmer(stenosis_value_clean ~ time  + (1|ptID), 
+             data = clin)
+
+summary(lme6)
+
+clin %>%
+  ggplot(aes(x = time, y = stenosis_value_clean)) +
+  geom_line(aes(color = ptID), show.legend = FALSE) +
+  stat_smooth()
+```
+
+```{r}
+clin %>%
+  ggplot(aes(x = time, y = log(g__Candida + 1))) +
+  geom_line(aes(color = ptID), show.legend = FALSE) +
+  stat_smooth(method = "lm")
+```
+
+```{r}
+clin %>%
+  ggplot(aes(x = time, y = log(g__Lactobacillus))) +
+  geom_line(aes(color = ptID), show.legend = FALSE) +
+  stat_smooth(method = "lm")
+```
+
+```{r}
+clin %>%
+  ggplot(aes(x = time, y = log(g__Prevotella))) +
+  geom_line(aes(color = ptID), show.legend = FALSE) +
+  stat_smooth(method = "lm")
+```
+
+```{r}
+clin.1 <-
+  clin %>% 
+  mutate(candida.bin = if_else(g__Candida > 0, 
+                               true = 1, 
+                               false = 0)) %>%
+  mutate(stenosis_value_clean_filt = if_else(stenosis_value_clean > 20,
+                                             true = NA,
+                                             false = stenosis_value_clean))
+```
+
+```{r}
+lme7 <- lmer(vagina_length_clean ~ time * candida.bin + (1|ptID), 
+             data = clin.1)
+
+summary(lme7)
+```
+
+```{r}
+lme8 <- lmer(stenosis_value_clean_filt ~ time * candida.bin + (1|ptID), 
+             data = clin.1)
+
+summary(lme8)
+```
+
+```{r}
+clin.1 %>% 
+  ggplot(aes(x = time, y = stenosis_value_clean_filt)) +
+  geom_line(aes(group = ptID), show.legend = FALSE) +
+  geom_smooth(aes(group = candida.bin, color = as.factor(candida.bin)), method = "lm")
+```
+
+
+```{r}
+lme1 <- lmer(vagina_length_clean ~ time * lp.ratio + (1|ptID), 
+             data = clin.1)
+
+summary(lme1)
+```
+
+```{r}
+lme2 <- lmer(vagina_length_clean ~ time * g__Candida + (1|ptID), 
+             data = clin.1)
+
+summary(lme2)
+```
+
+
+```{r}
+lme3 <- lmer(vagina_length_clean ~ time * g__Lactobacillus + (1|ptID), 
+             data = clin.1)
+
+summary(lme3)
+```
+
+
+```{r}
+lme4 <- lmer(vagina_length_clean ~ time * g__Prevotella + (1|ptID), 
+             data = clin.1)
+
+summary(lme4)
+```

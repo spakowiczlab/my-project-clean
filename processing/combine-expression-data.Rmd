@@ -1,0 +1,54 @@
+---
+title: "combine gene expression"
+author: "Caroline Dravillas"
+date: "2025-09-02"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+
+library(tidyverse)
+```
+
+combines gene expression directly from STAR -geneCounts flag output
+
+```{r}
+# Folder containing your STAR gene count files
+folder <- "/fs/scratch/PDE0023/georgia/uniform-processing/star-out"
+
+# List all files
+files <- list.files(folder, pattern = "\\.out\\.tab$", full.names = TRUE)
+```
+
+```{r}
+count_list <- list()
+
+for (f in files) {
+  sample_name <- basename(f) %>% sub("\\.out\\.tab$", "", .)
+  
+  # skip the first 4 summary rows
+  df <- read_tsv(f, col_names = FALSE, skip = 4)
+  
+  # gene IDs (col1) and column 4 (stranded - reverse)
+  df <- df %>% select(gene = X1, !!sample_name := X4)
+  
+  count_list[[sample_name]] <- df
+}
+
+# merge
+gene_counts <- reduce(count_list, full_join, by = "gene")
+head(gene_counts)
+
+gene_counts <- gene_counts %>%
+  column_to_rownames("gene") %>%
+  t() %>%
+  as.data.frame() %>%
+  rownames_to_column("sample")
+```
+
+```{r}
+write.csv(gene_counts, "/fs/ess/PAS1695/projects/georgia/data/2024-05-23_gene-expression.csv", row.names = F)
+```
+
+

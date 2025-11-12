@@ -1,0 +1,70 @@
+---
+title: "Georgia_table 1"
+author: "Yogita Mehra"
+date: "2024-09-16"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+
+library(tidyverse)
+library(readxl)
+library(dplyr)
+library(tableone)
+```
+
+
+```{r}
+raw <- read.csv("T:/Labs/Spakowicz/Georgia/Redcap_Rawdata/P969LongitudinalChan-Demographics_DATA_2024-09-12_1307.csv")
+```
+
+
+```{r}
+demo_data <- raw %>%  
+select(-c("redcap_event_name", "race_3b15df___19", "race_3b15df___20", "race_3b15df___21", "race_3b15df___22", "race_3b15df___23", "race_3b15df___24", "race_3b15df___25", "income")) %>%
+rename(
+    race = "race_3b15df___18", 
+    children = "how_many_children_do_you_h",
+    partners = "do_you_have_a_partner_spou")
+```
+
+
+```{r}
+demo_clean <- demo_data %>%
+mutate(race = case_when(
+       race == "1" ~ "White",
+       race == "2" ~ "Hispanic/Latino or Spanish Origin",
+       race == "3" ~ "Black or African American",
+      TRUE ~ as.character(race)
+      ),
+      education = case_when(
+      education == "1" ~ "High school",
+      education == "2" ~ "Diploma",
+      education == "3" ~ "Associates degree",
+      education == "4" ~ "Bachelor's Degree",
+      education == "5" ~ "Master's Degree",
+      education == "6" ~ "Post-Master's Degree",
+      TRUE ~ as.character(education)
+     ),
+      employment_status = case_when(
+      employment_status == "1" ~ "Not employed",
+      employment_status == "2" ~ "Part time",
+      employment_status == "3" ~ "Full time",
+      employment_status == "4" ~ "Retired",
+      employment_status == "5" ~ "Other",
+      TRUE ~ as.character(employment_status)
+      ),
+      partners = case_when(
+      partners == "0" ~ "No",
+      partners == "1" ~ "Yes",
+      TRUE ~ as.character(partners)
+     )
+     )
+```
+
+```{r}
+saveRDS(object = demo_clean,
+        "../data/clinical_variables.RDS")
+```
+

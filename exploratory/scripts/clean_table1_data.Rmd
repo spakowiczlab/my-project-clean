@@ -1,0 +1,34 @@
+---
+title: "get cleaned table 1 data"
+author: "Caroline Wheeler"
+date: "2023-11-30"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+
+library(tidyverse)
+library(readxl)
+```
+
+file path
+```{r}
+# mac t-drive
+t.drive <- "/Volumes/spakowicz/Georgia/data/"
+```
+
+read in and remove PHI
+```{r}
+clin <- read_xlsx(file.path(t.drive, "GEORGIA Clinical Data.xlsx"), sheet = 2) %>%
+  select(-c("Physician's Clinic", "Radiation Treatment Start Date", "Radiation Treatment End Date", "Prior Surgeries Date and Type", "How many years?", "Year Quit", "Start date", "Dose", "Fractionation"))
+  # select(-physician_s_clinic, -radiation_treatment_start, -radiation_treatment_end_da, -prior_surgeries_date_and_t, -year_quit, -if_yes_start_date)
+dem <- read_xlsx(file.path(t.drive, "GEORGIA Data - Demographics.xlsx"), sheet = 1)
+dem2 <- read_xlsx(file.path(t.drive, "GEORGIA Data - Demographics.xlsx"), sheet = 2) %>%
+  select(-"How long have you been with your partner/spouse?     Years ___________")
+```
+```{r}
+write.csv(clin, "../data/clinical.csv")
+write.csv(dem2, "../data/demographic.csv")
+```
+

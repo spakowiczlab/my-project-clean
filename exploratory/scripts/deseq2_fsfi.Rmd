@@ -1,0 +1,163 @@
+---
+title: "deseq2"
+author: "Caroline Wheeler"
+date: "7/11/2023"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+
+library(tidyverse)
+library(DESeq2)
+
+library(glmm)
+library(broom)
+library(readxl)
+library(rlist)
+library(purrr)
+```
+
+read in data
+```{r}
+clin <- read.csv("../data/fsfibinary.csv")
+k2b.human <- read.delim("/fs/ess/PAS1695/projects/georgia/Lester_georgia-processing/data_0.66/k2b_add_human.txt")
+key <- read.csv("../data/derived/2022-05-25_RNAseq_run1_sample-key.csv")
+krakenmet = read.delim("/fs/ess/PAS1695/exoticpipe/external-data/kraken2-metaphlan-noplants.txt",
+                         header = F, stringsAsFactors = F) %>%
+  rename("V1" = "Taxonomy")
+```
+
+load necessary functions 
+```{r}
+exoRAtowide <- function(data, taxlev){
+  tmp <- data
+  tmp$Taxa <- tmp[[taxlev]]
+  tmp.wide<- tmp %>%
+    filter(!is.na(Taxa)) %>%
+    group_by(sample, Taxa) %>%
+    summarise(count.tot = sum(count, na.rm = T)) %>%
+    pivot_wider(names_from = "Taxa", values_from = "count.tot", values_fill = 0)
+
+  return(tmp.wide)
+}
+
+exoToDF <- function(taxalevels = c("domain", "kingdom", "phylum", "class", 
+                                    "order", "family", "genus", "species"), 
+                     data){
+  w.ls <- lapply(taxalevels, function(x) exoRAtowide(data, x))
+  w.df <- purrr::reduce(w.ls, function(x,y) left_join(x,y)) 
+  return(w.df)
+}
+
+run_deseq <- function(desd, meta){
+  ord <- rownames(meta)
+  desd <- desd[, ord]
+  dds <- DESeqDataSetFromMatrix(countData = desd,
+                                colData = meta,
+                                design = ~ FSFI_binary)
+  
+  dds <- DESeq(dds)
+  res <- results(dds)
+  
+  pd <- res$log2FoldChange
+  
+  resPlot <- data.frame(res) %>% mutate(threshold = padj < 0.05)
+  
+  #resPlot$level <- lev
+  return(resPlot)
+}
+```
+
+clean up key for use and clarity
+```{r}
+key <- key %>%
+  rename(subNum = "sample.no") %>%
+  mutate(record_id = as.integer(substr(ptID, 3, 4)),
+         sample = sub("_[^_]+$", "", file.name))
+```
+
+check samples present
+```{r}
+k2b.human %>%
+  select(sample) %>% 
+  distinct() %>%
+  filter(sample %in% key$sample)
+```
+
+sample matching and clean up clin var
+```{r}
+clin <- merge(clin, key) %>%
+  filter(!is.na(FSFI_binary)) %>%
+  group_by(record_id) %>%
+  slice_min(order_by = sample.no) %>%
+  ungroup() %>%
+  select(sample, FSFI_binary) %>%
+  remove_rownames() %>%
+  column_to_rownames(var="sample")
+```
+
+## Prep data
+
+gather, assign taxonomy
+```{r}
+taxkey <- krakenmet %>%
+ dplyr::filter(grepl("s__", Taxonomy)) %>%
+    mutate(specjoin = gsub(".*s__(.*)", "\\1", Taxonomy),
+           specjoin = make.names(specjoin))
+
+  exo.obj.tax <- k2b.human %>%
+    tidyr::gather(-sample, key = "microbe", value = "count") %>%
+    mutate(specjoin = microbe) %>%
+    left_join(taxkey) %>%
+    mutate(domain = gsub("(d__\\w+).*", "\\1", Taxonomy),
+           kingdom = ifelse(grepl("k__", Taxonomy),gsub(".*(k__\\w+).*", "\\1", Taxonomy), NA),
+           phylum = ifelse(grepl("p__", Taxonomy),gsub(".*(p__\\w+).*", "\\1", Taxonomy), NA),
+           order = ifelse(grepl("o__", Taxonomy),gsub(".*(o__\\w+).*", "\\1", Taxonomy), NA),
+           class = ifelse(grepl("c__", Taxonomy),gsub(".*(c__\\w+).*", "\\1", Taxonomy), NA),
+           family = ifelse(grepl("f__", Taxonomy),gsub(".*(f__\\w+).*", "\\1", Taxonomy), NA),
+           genus = ifelse(grepl("g__", Taxonomy),gsub(".*(g__\\w+).*", "\\1", Taxonomy), NA),
+           species = gsub(".*(s__.*)", "\\1", Taxonomy)
+    ) %>%
+    mutate(genus = ifelse(is.na(genus), paste0("g__unclassified-", species), genus),
+           family = ifelse(is.na(family), paste0("f__unclassified-", gsub("g__unclassified-", "", genus)), family),
+           order = ifelse(is.na(order), paste0("o__unclassified-", gsub("f__unclassified-", "", family)), order),
+           class = ifelse(is.na(class), paste0("c__unclassified-", gsub("o__unclassified-", "", order)), class),
+           phylum = ifelse(is.na(phylum), paste0("p__unclassified-", gsub("c__unclassified-", "", class)),phylum),
+           kingdom = ifelse(is.na(kingdom), paste0("k__unclassified-", gsub("p__unclassified-", "", phylum)), kingdom),
+           domain = ifelse(is.na(domain), paste0("d__unclassified-", gsub("k__unclassified-", "", kingdom)), domain)) %>%
+    dplyr::select(sample, microbe, Taxonomy, domain, kingdom, phylum, class, order, family, genus, species, count)
+```
+
+get wide, split by tax level dfs
+```{r}
+taxa.wide <- as.data.frame(exoToDF(data = exo.obj.tax))
+```
+```{r}
+getTable <- function(data, taxLev, meta){
+  temp <- data %>%
+    select(sample, starts_with(taxLev))
+
+  rownames(temp) <- temp$sample
+
+  temp <- temp %>% select(-sample)
+  temp <- t(temp)
+
+  res <- run_deseq(temp, meta)
+
+  return(res)
+}
+
+prepForDeseq <- function(taxalevels = c("d", "k", "p", "c", "o", "f", "g", "s"), data, meta){
+  test.ls <- lapply(taxalevels, function(x) getTable(data, x, meta))
+  test.df <- purrr::reduce(test.ls, function(x,y) rbind(x,y))
+  return(test.df)
+}
+
+resPlot <- prepForDeseq(data = taxa.wide, meta = clin)
+```
+save deseq2 results
+```{r}
+write.csv(resPlot, "../data/deseq2_results_FSFI.csv")
+```
+

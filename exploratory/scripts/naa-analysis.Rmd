@@ -1,0 +1,66 @@
+---
+title: "naa-analysis"
+author: "Dan Spakowicz"
+date: "`r Sys.Date()`"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+
+library(foreign)
+library(tidyverse)
+```
+
+```{r}
+x <- foreign::read.spss(file = "/fs/ess/PAS1695/projects/georgia/BL and 1 mo FSFI Vag Length Stenosis for Dan 3.1.23.sav", 
+                        to.data.frame = TRUE)
+```
+
+```{r}
+names(x)
+
+# how do I see the column names 
+```
+
+```{r}
+#just change what's after the $
+summary(x$FSFI_Pain.Baseline)
+
+
+#make histogram of change in vaginal length
+
+change<- x %>%
+  mutate(change.in.FSFI = FSFI_Total.PostXRT- FSFI_Total.Baseline) %>%
+  ggplot(aes(x = change.in.FSFI)) + geom_histogram()
+
+
+
+
+#make histogram of any variable of interest, x= INSERT VARIABLE
+different<- x %>%
+  ggplot(aes(x = FSFI_Total.Baseline)) +
+  geom_histogram() +
+  theme_bw() +
+  geom_vline(xintercept = 15, linetype = "dotted")
+
+ggsave(plot= change,filename = "../figures/naachangehist.png", device = "png", width = 5, height = 3, dpi = 400)
+ggsave(plot= different, filename =  "../figures/naadifferenthist.png", device = "png", width = 5, height = 3, dpi = 400)
+```
+
+install.packages("tidyverse")
+
+
+```{r}
+new.df <- x %>%
+ select(record_id, FSFI_Total.Baseline, date_collected.Baseline) %>%
+  mutate(FSFI_binary=ifelse(FSFI_Total.Baseline >= 15,"high", "low" )) %>%
+  select(record_id, FSFI_Total.Baseline, FSFI_binary, date_collected.Baseline)
+  
+
+write.csv(new.df, "../data/fsfibinary.csv", row.names = FALSE)
+```
+
+Here's some text
+
+# it's so awesome

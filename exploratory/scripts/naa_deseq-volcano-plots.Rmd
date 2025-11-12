@@ -1,0 +1,135 @@
+---
+title: "Naa - deseq2 volcano plots"
+author: "Naa"
+date: "3/6/2024"
+output: html_document
+---
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+
+library(ggplot2)
+library(ggrepel)
+library(tidyverse)
+```
+load deseq2 results
+
+6 tables including:
+- fsds.res = Change in total FSDS score from baseline to 1 month comparing increase to decrease/no change (FSDS)
+- fsfi.res = Change in total FSFI score from baseline to 1 month comparing decrease to increase/no change (FSFI)
+- lub.res = Change in lubrication score from baseline to 1 month comparing decrease to increase/no change (FSFI)
+- pain.res = Change in pain score from baseline to 1 month comparing decrease to increase/no change (FSFI)
+- sten.res = Change in vaginal stenosis score from baseline to 1 month comparing decrease to increase/no change
+- length.res = Change in vaginal length from baseline to 1 month comparing decrease to increase/no change
+```{r}
+load("../data/deseq_results_02-05-24.rdata")
+read.csv("../data/phylum_labels.csv")
+phylum <- read.csv("../data/phylum_labels.csv")
+```
+
+ggplot(results, aes(x=log2FoldChange, y=-log10(pvalue),label = mlabel )) +
+  geom_point(color = "honeydew4") +
+  geom_text_repel()+
+  geom_point(data=newcolor, aes(x=log2FoldChange, y=-log10(pvalue), color = "coral4"))+
+  theme_bw()+
+  theme(legend.position = "none")
+
+ggsave("../figures/naavolcanoplot.png", device = "png", width = 5, height = 3, dpi = 400)
+```{r}
+fsds.res<- fsds.res %>%
+  rownames_to_column(var = "microbe")%>%
+  mutate(mlabel = ifelse(log2FoldChange > 10 | log2FoldChange < -10, microbe, NA))
+
+
+
+
+fsfi.res<- fsfi.res %>%
+  rownames_to_column(var = "microbe")%>%
+  mutate(mlabel = ifelse(log2FoldChange > 10 | log2FoldChange < -10, microbe, NA)  )
+
+length.res<- length.res %>%
+  rownames_to_column(var = "microbe")%>%
+  mutate(mlabel = ifelse(log2FoldChange > 10 | log2FoldChange < -10, microbe, NA)  )
+
+lub.res<- lub.res %>%
+  rownames_to_column(var = "microbe")%>%
+  mutate(mlabel = ifelse(log2FoldChange > 10 | log2FoldChange < -10, microbe, NA)  )
+
+pain.res<- pain.res %>%
+  rownames_to_column(var = "microbe")%>%
+  mutate(mlabel = ifelse(log2FoldChange > 10 | log2FoldChange < -10, microbe, NA)  )
+
+sten.res<- sten.res %>%
+  rownames_to_column(var = "microbe")%>%
+  mutate(mlabel = ifelse(log2FoldChange > 10 | log2FoldChange < -10, microbe, NA)  )
+
+
+
+
+```
+
+
+```{r}
+fsds.res%>%
+  ggplot( aes(x=log2FoldChange, y=-log10(padj) , label = mlabel )) +
+  geom_point(color = "honeydew4") +
+  geom_text_repel()+
+  geom_point( aes(x=log2FoldChange, y=-log10(padj), color = "coral4"))+
+  theme_bw()+
+  theme(legend.position = "none") +
+  geom_vline(xintercept= -10, linetype="dotted") + geom_vline(xintercept = 10, linetype= "dotted") +
+  geom_hline(yintercept= 5, linetype="dotted")
+
+
+fsfi.res%>%
+  ggplot( aes(x=log2FoldChange, y=-log10(padj) , label = mlabel)) +
+  geom_point(color = "honeydew4") +
+  geom_text_repel()+
+  geom_point( aes(x=log2FoldChange, y=-log10(padj), color = "coral4"))+
+  theme_bw()+
+  theme(legend.position = "none") +
+geom_vline(xintercept= -10, linetype="dotted") + geom_vline(xintercept = 10, linetype= "dotted") +
+  geom_hline(yintercept= 5, linetype="dotted")
+
+length.res%>%
+  ggplot( aes(x=log2FoldChange, y=-log10(padj) , label = mlabel)) +
+  geom_point(color = "honeydew4") +
+  geom_text_repel()+
+  geom_point( aes(x=log2FoldChange, y=-log10(padj), color = "coral4"))+
+  theme_bw()+
+  theme(legend.position = "none") +
+geom_vline(xintercept= -10, linetype="dotted") + geom_vline(xintercept = 10, linetype= "dotted") +
+  geom_hline(yintercept= 5, linetype="dotted")
+
+
+lub.res%>%
+  ggplot( aes(x=log2FoldChange, y=-log10(padj) , label = mlabel)) +
+  geom_point(color = "honeydew4") +
+  geom_text_repel()+
+  geom_point( aes(x=log2FoldChange, y=-log10(padj), color = "coral4"))+
+  theme_bw()+
+  theme(legend.position = "none")  +
+geom_vline(xintercept= -10, linetype="dotted") + geom_vline(xintercept = 10, linetype= "dotted") +
+  geom_hline(yintercept= 2.5, linetype="dotted")
+
+pain.res%>%
+  ggplot( aes(x=log2FoldChange, y=-log10(padj), label = mlabel )) +
+  geom_point(color = "honeydew4") +
+  geom_text_repel()+
+  geom_point( aes(x=log2FoldChange, y=-log10(padj), color = "coral4"))+
+  theme_bw()+
+  theme(legend.position = "none")  +
+geom_vline(xintercept= -10, linetype="dotted") + geom_vline(xintercept = 10, linetype= "dotted") +
+  geom_hline(yintercept= 2, linetype="dotted")
+
+sten.res%>%
+  ggplot( aes(x=log2FoldChange, y=-log10(padj) , label = mlabel)) +
+  geom_point(color = "honeydew4") +
+  geom_text_repel()+
+  geom_point( aes(x=log2FoldChange, y=-log10(padj), color = "coral4"))+
+  theme_bw()+
+  theme(legend.position = "none")  +
+geom_vline(xintercept= -10, linetype="dotted") + geom_vline(xintercept = 10, linetype= "dotted") +
+  geom_hline(yintercept= 6.5, linetype="dotted")
+
+```
+

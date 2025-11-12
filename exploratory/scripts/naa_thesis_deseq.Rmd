@@ -1,0 +1,184 @@
+---
+title: "deseq2 for Naa thesis proj"
+author: "Caroline Wheeler"
+date: "1/24/2024"
+output: html_document
+---
+
+```{r setup, include=FALSE, warning=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+
+library(tidyverse)
+library(DESeq2)
+```
+
+read in data 
+```{r}
+# taxonomic data
+k2b.human <- read.delim("/fs/ess/PAS1695/projects/georgia/Lester_georgia-processing/data_0.66/k2b_add_human.txt")
+krakenmet = read.delim("/fs/ess/PAS1695/exoticpipe/external-data/kraken2-metaphlan-noplants.txt",
+                         header = F, stringsAsFactors = F) %>%
+  rename("V1" = "Taxonomy")
+
+# sample key
+key <- read.csv("../data/derived/2022-05-25_RNAseq_run1_sample-key_w-timepoints.csv")
+# binary clinical vars from Naa
+binvars <- read.csv("../data/binary_variables.csv")
+```
+
+gather, assign taxonomy
+```{r}
+taxkey <- krakenmet %>%
+ dplyr::filter(grepl("s__", Taxonomy)) %>%
+    mutate(specjoin = gsub(".*s__(.*)", "\\1", Taxonomy),
+           specjoin = make.names(specjoin))
+
+counts <- k2b.human %>%
+    tidyr::gather(-sample, key = "microbe", value = "count") %>%
+    mutate(specjoin = microbe) %>%
+    left_join(taxkey) %>%
+    mutate(domain = gsub("(d__\\w+).*", "\\1", Taxonomy),
+           kingdom = ifelse(grepl("k__", Taxonomy),gsub(".*(k__\\w+).*", "\\1", Taxonomy), NA),
+           phylum = ifelse(grepl("p__", Taxonomy),gsub(".*(p__\\w+).*", "\\1", Taxonomy), NA),
+           order = ifelse(grepl("o__", Taxonomy),gsub(".*(o__\\w+).*", "\\1", Taxonomy), NA),
+           class = ifelse(grepl("c__", Taxonomy),gsub(".*(c__\\w+).*", "\\1", Taxonomy), NA),
+           family = ifelse(grepl("f__", Taxonomy),gsub(".*(f__\\w+).*", "\\1", Taxonomy), NA),
+           genus = ifelse(grepl("g__", Taxonomy),gsub(".*(g__\\w+).*", "\\1", Taxonomy), NA),
+           species = gsub(".*(s__.*)", "\\1", Taxonomy)
+    ) %>%
+    mutate(genus = ifelse(is.na(genus), paste0("g__unclassified-", species), genus),
+           family = ifelse(is.na(family), paste0("f__unclassified-", gsub("g__unclassified-", "", genus)), family),
+           order = ifelse(is.na(order), paste0("o__unclassified-", gsub("f__unclassified-", "", family)), order),
+           class = ifelse(is.na(class), paste0("c__unclassified-", gsub("o__unclassified-", "", order)), class),
+           phylum = ifelse(is.na(phylum), paste0("p__unclassified-", gsub("c__unclassified-", "", class)),phylum),
+           kingdom = ifelse(is.na(kingdom), paste0("k__unclassified-", gsub("p__unclassified-", "", phylum)), kingdom),
+           domain = ifelse(is.na(domain), paste0("d__unclassified-", gsub("k__unclassified-", "", kingdom)), domain)) %>%
+    dplyr::select(sample, microbe, Taxonomy, domain, kingdom, phylum, class, order, family, genus, species, count)
+```
+
+
+#  62 obs, with 36 unique participants, 35 of which have baseline samples present in this dataset. 
+
+display comparison group with sample totals
+```{r}
+base.samps <- key %>%
+  filter(Timepoint == "Baseline") %>%
+  mutate(record_id = subNum) %>%
+  left_join(binvars)
+
+print("FSFI total score")
+table(base.samps$fsfi.bin)
+# print("Stenosis")
+# table(base.samps$stenosis.dif.bin)
+# print("Pain")
+# table(base.samps$pain.dif.bin)
+# print("Vaginal Length")
+# table(base.samps$length.dif.bin)
+# print("Lubrication")
+# table(base.samps$lubrication.dif.bin)
+# print("FSFI Total Score")
+# table(base.samps$fsfi.total.dif.bin)
+# print("FSDS Total Score")
+# table(base.samps$fsds.total.dif.bin)
+```
+functions
+```{r}
+exoRAtowide <- function(data, taxlev){
+  tmp <- data
+  tmp$Taxa <- tmp[[taxlev]]
+  tmp.wide<- tmp %>%
+    filter(!is.na(Taxa)) %>%
+    group_by(sample, Taxa) %>%
+    summarise(count.tot = sum(count, na.rm = T)) %>%
+    pivot_wider(names_from = "Taxa", values_from = "count.tot", values_fill = 0)
+
+  return(tmp.wide)
+}
+
+exoToDF <- function(taxalevels = c("domain", "kingdom", "phylum", "class", 
+                                    "order", "family", "genus", "species"), 
+                     data){
+  w.ls <- lapply(taxalevels, function(x) exoRAtowide(data, x))
+  w.df <- purrr::reduce(w.ls, function(x,y) left_join(x,y)) 
+  return(w.df)
+}
+
+run_deseq <- function(desd, meta){
+  ord <- rownames(meta)
+  desd <- desd[, ord]
+  dds <- DESeqDataSetFromMatrix(countData = desd,
+                                colData = meta,
+                                design = ~ binary)
+  
+  dds <- DESeq(dds)
+  res <- results(dds)
+  
+  pd <- res$log2FoldChange
+  
+  resPlot <- data.frame(res) %>% mutate(threshold = padj < 0.05)
+  
+  #resPlot$level <- lev
+  return(resPlot)
+}
+
+getTable <- function(data, taxLev, meta){
+  temp <- data %>%
+    select(sample, starts_with(taxLev)) %>%
+  # filter taxa to samples present in design data
+    filter(sample %in% rownames(meta))
+
+  
+  rownames(temp) <- temp$sample
+
+  temp <- temp %>% select(-sample)
+  temp <- t(temp)
+
+  res <- run_deseq(temp, meta)
+
+  return(res)
+}
+
+prepForDeseq <- function(taxalevels = c("k", "p", "c", "o", "f", "g", "s"), data, meta){
+  test.ls <- lapply(taxalevels, function(x) getTable(data, x, meta))
+  test.df <- purrr::reduce(test.ls, function(x,y) rbind(x,y))
+  return(test.df)
+}
+
+prep_design_and_run<- function(comp, taxa.wide){
+   clin <- base.samps %>%
+    select(file.name, comp) %>%
+    rename_with(.cols = 1, ~ "sample") %>%
+    rename_with(.cols = 2, ~ "binary") %>%
+    filter(!is.na(binary)) %>%
+    mutate(sample = gsub("_1.fastq", "", sample),
+           binary = as.factor(binary)) %>%
+    column_to_rownames(var = "sample")
+  
+  resPlot <- prepForDeseq(data = taxa.wide, meta = clin)
+  
+  return(resPlot)
+}
+```
+
+get wide, split by tax level dfs
+```{r}
+counts.wide <- as.data.frame(exoToDF(data = counts))
+```
+
+```{r, warning=FALSE}
+
+# loop through clinical vars of interest
+for (x in colnames(binvars)[-1]) {
+  temp <- prep_design_and_run(x, counts.wide)
+  temp$comparison = x
+  
+  assign(paste0("res_", x), temp)
+}
+```
+
+save deseq results 
+```{r}
+save(res_fsfi.bin,
+     file = "../data/deseq_results_02-05-24.rdata")
+```
+

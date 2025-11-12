@@ -1,0 +1,32 @@
+---
+title: "ciber"
+author: "Yunzhou Liu"
+date: "6/14/2022"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+library(readr)
+library(dplyr)
+library(tidyr)
+```
+
+## R Markdown
+
+```{r cars}
+path1 <- "../data/raw/2024-05-23_gene-expression.csv"
+count <-  c(list.files(file.path(path1,"Samples_9_31", "star-out"), full.names = T),
+                list.files(file.path(path1,"Samples1_8_and_32_62","star-out"), full.names = T))
+  
+  gene.count <- lapply(count, function(x) read_table2(x, col_names = FALSE, skip = 4) %>% mutate(sample = x))
+  
+  ciber.in <- gene.count %>%
+    bind_rows()%>%
+    rename("gene_name" = "X1", "unstranded" = "X2", "forward" = "X3", "reverse" = "X4")%>%
+    mutate(sample = gsub(".*(DS.*).out.tab", "\\1",sample))%>%
+    select(gene_name,sample,unstranded)%>%
+    spread(key = sample, value = unstranded)
+  
+  write.table(ciber.in,"~/georgia/data/cibersort.txt", row.names = TRUE,sep="\t",quote = FALSE)
+```
+

@@ -1,0 +1,172 @@
+---
+title: "update_microbe_summary"
+author: "Yogita Mehra"
+date: "9/24/2024"
+output: html_document
+---
+
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+
+library(tidyverse)
+library(dplyr)
+```
+
+```{r}
+list_samples <- function(x, column) {
+  x %>%
+    select({{column}}) %>%
+    pull() %>%
+    paste(collapse = ", ") %>%
+    strsplit(",\\s*") %>%
+    unlist()
+}
+```
+
+
+```{r}
+tax <- read.csv("/fs/ess/PAS1695/projects/georgia/data/2024-05-23_counts-taxonomy.csv")
+
+mouse.micro <- read.csv("/fs/ess/PAS1695/projects/georgia/data/2024-05-23_counts-taxonomy-mouse.csv")
+```
+
+```{r}
+# YM current code - don't need this and you should be using mouse micro here if you did
+# mouse.lists <- tax %>% 
+#   list_samples(sample)
+```
+
+```{r}
+# YM current code
+# human_taxa <- 
+#   tax %>% 
+#   group_by(sample) %>% 
+#   filter(!sample %in% c(mouse.lists))
+
+# CD edit
+# Filter to samples not present in the sample column of mouse.micro
+human_taxa <- tax %>%
+  filter(!(sample %in% mouse.micro$sample))
+```
+
+```{r}
+micro_stack <- function(x){
+  
+  georg.rm.HS <- x %>%
+    filter(!species == "s__Homo sapiens")%>%
+    select(sample, phylum, counts)
+  
+  top_phylum <- georg.rm.HS %>%
+    group_by(phylum)%>%
+    summarise(sum.ra = sum(counts))%>%
+    slice_max(order_by = sum.ra, n=7)
+  
+  plot <- georg.rm.HS %>%
+    mutate(phylum= ifelse(phylum %in% top_phylum$phylum, phylum, "other"),
+           phylum = gsub("p__(.*)","\\1", phylum))%>%
+    group_by(sample)%>%
+    mutate(ra = counts/sum(counts))
+  
+  levels <- plot %>%
+    filter(grepl("Firmicutes", phylum))%>%
+    group_by(sample)%>%
+    summarise(sum.ra = sum(ra))%>%
+    arrange(sum.ra)
+  
+  plot$sample <- factor(plot$sample, c(as.character(levels$sample)))
+  
+  return(plot)
+}
+
+
+plot <- micro_stack(tax)
+```
+
+```{r}
+micro_stack <- function(x){
+  
+  georg.rm.HS <- x %>%
+    filter(!species == "s__Homo sapiens")%>%
+    select(sample, phylum, counts)
+  
+  top_phylum <- georg.rm.HS %>%
+    group_by(phylum)%>%
+    summarise(sum.ra = sum(counts))%>%
+    slice_max(order_by = sum.ra, n=7)
+  
+  plot <- georg.rm.HS %>%
+    mutate(phylum= ifelse(phylum %in% top_phylum$phylum, phylum, "other"),
+           phylum = gsub("p__(.*)","\\1", phylum))%>%
+    group_by(sample)%>%
+    mutate(ra = counts/sum(counts))
+  
+  levels <- plot %>%
+    filter(grepl("Firmicutes", phylum))%>%
+    group_by(sample)%>%
+    summarise(sumra = sum(ra))%>%
+    arrange(sumra)
+  
+  plot$sample <- factor(plot$sample, c(as.character(levels$sample)))
+  
+  return(plot)
+}
+
+
+plot <- micro_stack(tax)
+```
+
+
+Load filtered data for figure generation
+
+```{r}
+plot <- readRDS("../data/derived/microbe_phylum_long.RData")
+
+legend_level <- c("other","Spirochaetes","Tenericutes",
+                  "Fusobacteria","Proteobacteria","Bacteroidetes",
+                  "Actinobacteria","Firmicutes")
+
+colors <- c("thistle1", "pink","lightsalmon","gold","olivedrab3",
+                               "turquoise", "steelblue3","darkorchid4")
+
+
+pp <- ggplot(plot, aes(x = sample, y = ra,fill = factor(phylum, levels= legend_level)))+
+  geom_col(alpha = 0.8,width = 0.85, position = "stack")+
+  scale_fill_manual(values = colors)+
+  labs(x = "Samples",
+       y = "Relative abundance",
+       fill = "Phylum") +
+  theme(axis.text.x =element_blank(),
+        axis.ticks.x=element_blank()) +
+  scale_x_discrete(expand = expansion(0)) + 
+  scale_y_continuous(expand = expansion(0))
+
+pp
+ggsave("../figures/grant/stack_microbes(0.66).png", height = 3, width = 4)
+```
+
+
+```{r}
+pp +
+  theme(axis.title = element_text(size = 15),
+        legend.title = element_text(size = 15),
+        legend.text = element_text(size = 12),
+        axis.text.y = element_text(size = 12))
+
+ggsave("../figures/poster/stack_microbes(0.66).png", height = 5, width = 8.5)
+
+```
+
+
+Deprecated
+```{r}
+  # theme(axis.text.x =element_blank(),
+  #       axis.ticks.x=element_blank(),
+  #       axis.title = element_text(size = 8),
+  #       legend.title = element_text(size = 8),
+  #       legend.text = element_text(size = 6),
+  #       axis.text.y = element_text(size = 6))+
+  # scale_x_discrete(expand = expansion(0)) + 
+  # scale_y_continuous(expand = expansion(0))
+```
+

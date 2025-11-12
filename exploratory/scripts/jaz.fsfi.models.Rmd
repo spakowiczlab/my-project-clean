@@ -1,0 +1,825 @@
+---
+title: "jaz.fsfi.models"
+output: html_document
+date: "2025-06-28"
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+setwd("~/GitHub/georgia/exploratory/scripts")
+library(tidyverse)
+library(lme4)
+library(lmerTest)
+library(dplyr)
+library(ggplot2)
+```
+
+#Summmary 
+This script models the change in FSFI 
+after the course of radiation treatment 
+(treatment went from baseline to ~1.5 mo. after), 
+all timepoints were recorded after radiation treatment. 
+
+## Read in clinical data object 
+#Add a continuous timepoint variable
+```{r}
+#fsfi.cleaned <- readRDS("~/GitHub/georgia/processing/data/ClinicalProcessing.RDS")
+
+#add 1.5 mo to each if that is the correct time of radiation treatment 
+#fsfi.cleaned <- fsfi.cleaned %>%
+ # mutate(Timepoint_num15 = recode(`Event Name`,
+  #                              "Baseline" = 0,
+   #                             "1 Month" = 1,
+    #                            "3 Months" = 3,
+  #                              "6 Months" = 7, 
+  #                              "12 Months" = 13, 
+  #                              "18 Months" = 19, 
+  #                              "24 Months" = 25))%>%
+#filter(`Event Name` != "Enrollment and Data Collection")
+
+fsfi.cleaned <- readRDS("~/GitHub/georgia/processing/data/ClinicalProcessing05OCT2025JAZ.RDS")
+fsfi.cleaned <- fsfi.cleaned %>%
+  filter(`Event Name` != "Enrollment and Data Collection")
+baseline_2yr <- fsfi.cleaned %>%
+rename(Timepoint_num15 = "Timepoint_num")
+```
+
+#Summarize all fsfi visually 
+```{r}
+fsfi.cleaned %>% ggplot(aes(x=Timepoint_num15, y=fsfi_total)) + geom_jitter(width = .1) + theme_bw()
+ggsave("fsfitotalsum.jpg")
+
+fsfi.cleaned %>% ggplot(aes(x=Timepoint_num15, y=fsfi_desire)) + geom_jitter(width = .1) + theme_bw()
+ggsave("fsfidesiresum.jpg")
+
+fsfi.cleaned %>% ggplot(aes(x=Timepoint_num15, y=fsfi_arousal)) + geom_jitter(width = .1) + theme_bw()
+ggsave("fsfiarousalsum.jpg")
+
+fsfi.cleaned %>% ggplot(aes(x=Timepoint_num15, y=fsfi_lubrication)) + geom_jitter(width = .1) + theme_bw()
+ggsave("fsfilubricationsum.jpg")
+
+fsfi.cleaned %>% ggplot(aes(x=Timepoint_num15, y=fsfi_orgasm)) + geom_jitter(width = .1) + theme_bw()
+ggsave("fsfiorgasmsum.jpg")
+
+fsfi.cleaned %>% ggplot(aes(x=Timepoint_num15, y=fsfi_satisfaction)) + geom_jitter(width = .1) + theme_bw()
+ggsave("fsfisatisfactionsum.jpg")
+
+fsfi.cleaned %>% ggplot(aes(x=Timepoint_num15, y=fsfi_pain)) + geom_jitter(width = .1) + theme_bw()
+ggsave("fsfipainsum.jpg")
+```
+
+#filter to just have baseline_2yr values
+```{r}
+#baseline_2yr <- 
+#  fsfi.cleaned %>% 
+#  filter(`Event Name` %in% c("Baseline", "1 Month", "3 Months", "6 Months", "12 Months", "18 Months", "24 Months")) #%>% 
+#  mutate(`Event Name` = fct_relevel(`Event Name`, "Baseline"))
+#make sexual activity N/A not a character string
+#baseline_2yr <- baseline_2yr %>%
+#  mutate(activity_status = na_if(activity_status, "N/A"))
+
+#check response variable distribution
+baseline_2yr %>% 
+  ggplot(aes(x = fsfi_total)) +
+  geom_histogram(bins=30)+
+  labs(title = "FSFI_Total, 30 Bins")
+ggsave("fsfitotalhist.jpg")
+
+#longitudinal plot fsfi total no faceting
+fsfi_meansoverall <- baseline_2yr %>%
+  group_by(Timepoint_num15) %>%
+  summarise(
+    mean_fsfi = mean(fsfi_total, na.rm = TRUE),
+    .groups = "drop"
+  )
+#plot
+ggplot() +
+  # Raw data points
+  geom_jitter(
+    data = baseline_2yr,
+    aes(
+      x = Timepoint_num15,
+      y = fsfi_total),
+    width = 0.2,
+    alpha = 0.4,
+    size = 1.5
+  ) +
+  # Mean points
+  geom_point(
+    data = fsfi_meansoverall,
+    aes(
+      x = Timepoint_num15,
+      y = mean_fsfi),
+    size = 2.5
+  ) +
+  # Mean lines
+  geom_line(
+    data = fsfi_meansoverall,
+    aes(
+      x = Timepoint_num15,
+      y = mean_fsfi),
+    size = 1
+  ) +
+  scale_y_continuous(limits = c(0, 35)) +
+  labs(
+    x = "Months after Radiation",
+    y = "FSFI Total Score"
+  ) +
+  theme_minimal()+ theme(
+    axis.title.x = element_text(size = 18),
+    axis.title.y = element_text(size = 18)
+  )+theme_classic(base_size = 18)
+#save plot to file
+ggsave("../figures/poster/fsfitotalWHS25.svg", height = 4.6, width = 7)
+
+#Plot fsfi total with both lines and data points facted by sexual activity
+# Summarize means
+fsfi_means <- baseline_2yr %>%
+  filter(!is.na(activity_status)) %>%
+  group_by(Timepoint_num15, activity_status) %>%
+  summarise(
+    mean_fsfi = mean(fsfi_total, na.rm = TRUE),
+    .groups = "drop"
+  )
+
+# Plot both raw data and means
+fsfi_means <- baseline_2yr %>%
+  filter(!is.na(activity_status)) %>%
+  group_by(Timepoint_num15, activity_status) %>%
+  summarise(
+    mean_fsfi = mean(fsfi_total, na.rm = TRUE),
+    .groups = "drop"
+  )
+ggplot() +
+  # Raw data points
+  geom_jitter(
+    data = baseline_2yr %>% filter(!is.na(activity_status)),
+    aes(
+      x = Timepoint_num15,
+      y = fsfi_total,
+      color = factor(activity_status)
+    ),
+    width = 0.2,
+    alpha = 0.4,
+    size = 1.5
+  ) +
+  # Mean points
+  geom_point(
+    data = fsfi_means,
+    aes(
+      x = Timepoint_num15,
+      y = mean_fsfi,
+      color = factor(activity_status),
+      shape = factor(activity_status)
+    ),
+    size = 2.5
+  ) +
+  # Mean lines
+  geom_line(
+    data = fsfi_means,
+    aes(
+      x = Timepoint_num15,
+      y = mean_fsfi,
+      color = factor(activity_status),
+      linetype = factor(activity_status)
+    ),
+    size = 1
+  ) +
+  scale_y_continuous(limits = c(0, 35)) +
+  labs(
+    x = "Months after Radiation",
+    y = "FSFI Total Score"
+  ) +theme_classic(base_size = 18)+
+  theme_minimal()+theme(legend.position = "none") + theme(
+    axis.title.x = element_text(size = 18),
+    axis.title.y = element_text(size = 18))
+#save plot to file
+ggsave("../figures/poster/fsfitotalbysaWHS25.svg", height = 4.4, width = 6.6)
+
+#longitudinal plot fsfi desire
+#facet sexual activity
+baseline_2yr %>%
+  filter(!is.na(activity_status)) %>%
+  group_by(Timepoint_num15, activity_status) %>%
+  summarise(
+    mean_fsfi = mean(fsfi_desire, na.rm = TRUE),
+    .groups = "drop"
+  ) %>%
+  ggplot(aes(
+    x = Timepoint_num15,
+    y = mean_fsfi,
+    color = factor(activity_status),
+    linetype = factor(activity_status)
+  )) +
+  geom_point(size = 2) +
+  geom_line(size = 1) + ylim(0, 6)+   
+  labs(
+    x = "Months after Radiation",
+    y = "Mean FSFI Desire") +theme_classic(base_size = 18)+
+  theme_minimal()+ theme(legend.position = "none")+ theme(
+    axis.title.x = element_text(size = 18),
+    axis.title.y = element_text(size = 18))
+ggsave("../figures/poster/fsfidesireWHS25.svg", height = 3.4, width = 3.4)
+
+#longitudinal plot fsfi arousal
+#facet sexual activity
+baseline_2yr %>%
+  filter(!is.na(activity_status)) %>%
+  group_by(Timepoint_num15, activity_status) %>%
+  summarise(
+    mean_fsfi = mean(fsfi_arousal, na.rm = TRUE),
+    .groups = "drop"
+  ) %>%
+  ggplot(aes(
+    x = Timepoint_num15,
+    y = mean_fsfi,
+    color = factor(activity_status),
+    linetype = factor(activity_status)
+  )) +
+  geom_point(size = 2) +
+  geom_line(size = 1) +ylim(0, 6)+ 
+  labs(
+    x = "Months after Radiation",
+    y = "Mean FSFI Arousal") +theme_classic(base_size = 18)+
+  theme_minimal()+theme(legend.position = "none")+ theme(
+    axis.title.x = element_text(size = 18),
+    axis.title.y = element_text(size = 18))
+ggsave("../figures/poster/fsfiarousalWHS25.svg", height = 3.4, width = 3.4)
+ 
+#longitudinal plot fsfi lubrication
+#facet sexual activity
+baseline_2yr %>%
+  filter(!is.na(activity_status)) %>%
+  group_by(Timepoint_num15, activity_status) %>%
+  summarise(
+    mean_fsfi = mean(fsfi_lubrication, na.rm = TRUE),
+    .groups = "drop"
+  ) %>%
+  ggplot(aes(
+    x = Timepoint_num15,
+    y = mean_fsfi,
+    color = factor(activity_status),
+    linetype = factor(activity_status)
+  )) +
+  geom_point(size = 2) +
+  geom_line(size = 1) +ylim(0, 6)+ 
+  labs(
+    x = "Months after Radiation",
+    y = "Mean FSFI Lubrication") +theme_classic(base_size = 18)+
+  theme_minimal()+theme(legend.position = "none") + theme(
+    axis.title.x = element_text(size = 18),
+    axis.title.y = element_text(size = 18))
+ggsave("../figures/poster/fsfilubricationWHS25.svg", height = 3.4, width = 3.4)
+
+#longitudinal plot orgasm
+#facet sexual activity
+baseline_2yr %>%
+  filter(!is.na(activity_status)) %>%
+  group_by(Timepoint_num15, activity_status) %>%
+  summarise(
+    mean_fsfi = mean(fsfi_orgasm, na.rm = TRUE),
+    .groups = "drop"
+  ) %>%
+  ggplot(aes(
+    x = Timepoint_num15,
+    y = mean_fsfi,
+    color = factor(activity_status),
+    linetype = factor(activity_status)
+  )) +
+  geom_point(size = 2) +
+  geom_line(size = 1) +ylim(0, 6)+ 
+  labs(
+    x = "Months after Radiation",
+    y = "Mean FSFI Orgasm") +theme_classic(base_size = 18)+
+  theme_minimal()+theme(legend.position = "none")+ theme(
+    axis.title.x = element_text(size = 18),
+    axis.title.y = element_text(size = 18))
+ggsave("../figures/poster/fsfiorgasmWHS25.svg", height = 3.4, width = 3.4)
+
+#longitudinal plot satisfaction
+#facet sexual activity
+baseline_2yr %>%
+  filter(!is.na(activity_status)) %>%
+  group_by(Timepoint_num15, activity_status) %>%
+  summarise(
+    mean_fsfi = mean(fsfi_satisfaction, na.rm = TRUE),
+    .groups = "drop"
+  ) %>%
+  ggplot(aes(
+    x = Timepoint_num15,
+    y = mean_fsfi,
+    color = factor(activity_status),
+    linetype = factor(activity_status)
+  )) +
+  geom_point(size = 2) +
+  geom_line(size = 1) +ylim(0, 6)+ 
+  labs(
+    x = "Months after Radiation",
+    y = "Mean FSFI Satisfaction") +theme_classic(base_size = 18)+
+  theme_minimal()+theme(legend.position = "none")+ theme(
+    axis.title.x = element_text(size = 18),
+    axis.title.y = element_text(size = 18))
+ggsave("../figures/poster/fsfisatisfactionWHS25.svg", height = 3.4, width = 3.4)
+
+#longitudinal plot pain
+#facet sexual activity
+baseline_2yr %>%
+  filter(!is.na(activity_status)) %>%
+  group_by(Timepoint_num15, activity_status) %>%
+  summarise(
+    mean_fsfi = mean(fsfi_pain, na.rm = TRUE),
+    .groups = "drop"
+  ) %>%
+  ggplot(aes(
+    x = Timepoint_num15,
+    y = mean_fsfi,
+    color = factor(activity_status),
+    linetype = factor(activity_status)
+  )) +
+  geom_point(size = 2) +
+  geom_line(size = 1) +ylim(0, 6)+ 
+  labs(
+    x = "Months after Radiation",
+    y = "Mean FSFI Pain") +theme_classic(base_size = 18)+
+  theme_minimal()+theme(legend.position = "none") + theme(
+    axis.title.x = element_text(size = 18),
+    axis.title.y = element_text(size = 18))
+ggsave("../figures/poster/fsfipainWHS25.svg", height = 3.4, width = 3.4)
+
+```
+
+#run longitudinal models
+```{r}
+model1f <- lmer(fsfi_total ~ Timepoint_num15 + (1 | `Study ID`), 
+              data = baseline_2yr)
+summary(model1f)
+model1frs <- lmer(fsfi_total ~ Timepoint_num15 + (Timepoint_num15 | `Study ID`), 
+              data = baseline_2yr)
+summary(model1frs)
+AIC(model1f, model1frs)
+#check model assumptions
+jpeg("fsfitot_equalvariance.jpg", width = 1200, height = 1000)
+plot(resid(model1f) ~ fitted(model1f))  # Homoscedasticity
+abline(h = 0, col = "red")
+
+jpeg("fsfitot_normality.jpg", width = 1200, height = 1000)
+qqnorm(resid(model1f))  # Normality
+qqline(resid(model1f), col = "red")
+
+jpeg("fsfitot_histresidual.jpg", width = 1200, height = 1000)
+hist(resid(model1f), breaks = 30, main = "Residual Histogram") #Hist of Resid
+dev.off()
+
+#check the logarithmic transformed model
+baseline_2yr <- 
+  baseline_2yr %>% 
+mutate(logfsfi_total = log(fsfi_total))
+
+model1fl <- lmer(logfsfi_total ~ Timepoint_num15 + (1 | `Study ID`), 
+              data = baseline_2yr)
+summary(model1fl)
+anova(model1f, model1fl)
+#categorical model and contrasts assessment
+baseline_2yr <- baseline_2yr %>%
+  mutate(`Event Name` = as.factor(`Event Name`))
+model1flc <- lmer(fsfi_total ~ `Event Name`+ (1 | `Study ID`), 
+              data = baseline_2yr)
+summary(model1flc)
+
+emm_total1 <-(emmeans(model1flc, ~`Event Name`))
+(emmeans(model1flc, ~`Event Name`))
+  plot(emm_total1)
+  (emmeans(model1flc, list(pairwise ~ `Event Name`), adjust = "tukey"))
+emmeans_df1 <- as.data.frame(emm_total1)
+emmeans_df1 <- emmeans_df1 %>%
+  mutate(Timepoint_num = recode(`Event Name`,
+                                "Baseline" = 0,
+                                "1 Month" = 1,
+                                "3 Months" = 3,
+                                "6 Months" = 7, 
+                                "12 Months" = 13, 
+                                "18 Months" = 19, 
+                                "24 Months" = 25))
+view(emmeans_df1)
+
+#plotting the emmeans
+library(ggplot2)
+
+#poster plot
+ggplot(baseline_2yr, aes(x = Timepoint_num15, y = fsfi_total)) +
+  geom_point(position = position_jitter(width = 0.2), alpha = 0.5) +  # Raw data points
+  geom_point(data = emmeans_df1, aes(x = Timepoint_num, y = emmean), color = "red", size = 3, inherit.aes = FALSE) +  # Emmeans
+  geom_errorbar(data = emmeans_df1, aes(x = Timepoint_num, ymin = lower.CL, ymax = upper.CL), 
+                width = 0.2, color = "red", inherit.aes = FALSE) +  # Confidence intervals
+  geom_ribbon(data = emmeans_df1, aes(x = Timepoint_num, ymin = lower.CL, ymax = upper.CL), 
+                width = 0.2, color="gray", alpha=0.01, inherit.aes = FALSE) +
+  labs(y = "Total FSFI", x = "Months after Radiation") +theme_classic(base_size = 18)+
+  theme_minimal() + theme(
+    axis.title.x = element_text(size = 18),
+    axis.title.y = element_text(size = 18))
+  #save plot to file
+ggsave("../figures/poster/fsfiWHS25.svg", height = 4.6, width = 7)
+
+baseline_2yr %>% 
+  ggplot(aes(x = logfsfi_total)) +
+  geom_histogram(bins=30)+
+  labs(title = "FSFI_Total, 30 Bins")
+ggsave("logfsfitotalhist.jpg")
+
+anova(model1f, model1fl)
+#check log model assumptions
+jpeg("fsfitotlog_equalvariance.jpg", width = 1200, height = 1000)
+plot(resid(model1fl) ~ fitted(model1fl))  # Homoscedasticity
+abline(h = 0, col = "red")
+
+jpeg("fsfitotlog_normality.jpg", width = 1200, height = 1000)
+qqnorm(resid(model1fl))  # Normality
+qqline(resid(model1fl), col = "red")
+
+jpeg("fsfitotlog_histresidual.jpg", width = 1200, height = 1000)
+hist(resid(model1fl), breaks = 30, main = "Residual Histogram") #Hist of Resid
+dev.off()
+
+#check the sqrt model
+baseline_2yr <- 
+  baseline_2yr %>% 
+mutate(sqrfsfi_total = sqrt(fsfi_total))
+
+model1fs <- lmer(sqrfsfi_total ~ Timepoint_num15 + (1 | `Study ID`), 
+              data = baseline_2yr)
+
+anova(model1f, model1fs)
+
+#check sqrt model assumptions
+jpeg("fsfitotsqr_equalvariance.jpg", width = 1200, height = 1000)
+plot(resid(model1fs) ~ fitted(model1fs))  # Homoscedasticity
+abline(h = 0, col = "red")
+
+jpeg("fsfitotsqr_normality.jpg", width = 1200, height = 1000)
+qqnorm(resid(model1fs))  # Normality
+qqline(resid(model1fs), col = "red")
+
+jpeg("fsfitotsqr_histresidual.jpg", width = 1200, height = 1000)
+hist(resid(model1fs), breaks = 30, main = "Residual Histogram") #Hist of Resid
+dev.off()
+
+#check the quadratic model
+model1fl_quadratic <- lmer(logfsfi_total ~ Timepoint_num15 + 
+                          I(Timepoint_num15^2) + (1 | `Study ID`), 
+                        data = baseline_2yr) #check quadratic time
+summary(model1fl_quadratic)
+anova(model1fl, model1fl_quadratic)
+
+#categorical 
+modeltotalcat <- lmer(fsfi_total ~ `Event Name` + (1 | `Study ID`), 
+              data = baseline_2yr)
+summary(modeltotalcat)
+#check model assumptions
+jpeg("fsfitc_equalvariance.jpg", width = 1200, height = 1000)
+plot(resid(modeltotalcat) ~ fitted(modeltotalcat))  # Homoscedasticity
+abline(h = 0, col = "red")
+
+jpeg("fsfitc_normality.jpg", width = 1200, height = 1000)
+qqnorm(resid(modeltotalcat))  # Normality
+qqline(resid(modeltotalcat), col = "red")
+
+jpeg("fsfitc_histresidual.jpg", width = 1200, height = 1000)
+hist(resid(modeltotalcat), breaks = 30, main = "Residual Histogram") #Hist of Resid
+dev.off()
+
+```
+#desire
+```{r}
+modeldesire <- lmer(fsfi_desire ~ Timepoint_num15 + (1 | `Study ID`), 
+              data = baseline_2yr)
+summary(modeldesire)
+modeldesirers <- lmer(fsfi_desire ~ Timepoint_num15 + (Timepoint_num15 | `Study ID`), 
+              data = baseline_2yr)
+summary(modeldesirers)
+AIC(modeldesire, modeldesirers)
+#check model assumptions
+jpeg("fsfid_equalvariance.jpg", width = 1200, height = 1000)
+plot(resid(modeldesire) ~ fitted(modeldesire))  # Homoscedasticity
+abline(h = 0, col = "red")
+
+jpeg("fsfid_normality.jpg", width = 1200, height = 1000)
+qqnorm(resid(modeldesire))  # Normality
+qqline(resid(modeldesire), col = "red")
+
+jpeg("fsfid_histresidual.jpg", width = 1200, height = 1000)
+hist(resid(modeldesire), breaks = 30, main = "Residual Histogram") #Hist of Resid
+dev.off()
+
+#categorical 
+modeldesirecat <- lmer(fsfi_desire ~ `Event Name` + (1 | `Study ID`), 
+              data = baseline_2yr)
+summary(modeldesirecat)
+#contrasts
+emm_totaldes <-(emmeans(modeldesirecat, ~`Event Name`))
+(emmeans(modeldesirecat, ~`Event Name`))
+  plot(emm_totaldes)
+  (emmeans(modeldesirecat, list(pairwise ~ `Event Name`), adjust = "tukey"))
+emmeans_df1 <- as.data.frame(emm_totaldes)
+emmeans_df1 <- emmeans_df1 %>%
+  mutate(Timepoint_num = recode(`Event Name`,
+                                "Baseline" = 0,
+                                "1 Month" = 1,
+                                "3 Months" = 3,
+                                "6 Months" = 7, 
+                                "12 Months" = 13, 
+                                "18 Months" = 19, 
+                                "24 Months" = 25))
+view(emmeans_df1)
+#check model assumptions
+jpeg("fsfidc_equalvariance.jpg", width = 1200, height = 1000)
+plot(resid(modeldesirecat) ~ fitted(modeldesirecat))  # Homoscedasticity
+abline(h = 0, col = "red")
+
+jpeg("fsfidc_normality.jpg", width = 1200, height = 1000)
+qqnorm(resid(modeldesirecat))  # Normality
+qqline(resid(modeldesirecat), col = "red")
+
+jpeg("fsfidc_histresidual.jpg", width = 1200, height = 1000)
+hist(resid(modeldesirecat), breaks = 30, main = "Residual Histogram") #Hist of Resid
+dev.off()
+```
+
+
+#arousal
+```{r}
+modelar <- lmer(fsfi_arousal ~ Timepoint_num15 + (1 | `Study ID`), 
+              data = baseline_2yr)
+summary(modelar)
+modelarrs <- lmer(fsfi_arousal ~ Timepoint_num15 + (Timepoint_num15 | `Study ID`), 
+              data = baseline_2yr)
+summary(modelarrs)
+AIC(modelar, modelarrs)
+#check model assumptions
+jpeg("fsfiar_equalvariance.jpg", width = 1200, height = 1000)
+plot(resid(modelar) ~ fitted(modelar))  # Homoscedasticity
+abline(h = 0, col = "red")
+
+jpeg("fsfiar_normality.jpg", width = 1200, height = 1000)
+qqnorm(resid(modelar))  # Normality
+qqline(resid(modelar), col = "red")
+
+jpeg("fsfiar_histresidual.jpg", width = 1200, height = 1000)
+hist(resid(modelar), breaks = 30, main = "Residual Histogram") #Hist of Resid
+dev.off()
+
+#categorical 
+modelarousalcat <- lmer(fsfi_arousal ~ `Event Name` + (1 | `Study ID`), 
+              data = baseline_2yr)
+summary(modelarousalcat)
+#contrasts
+emm_totalar <-(emmeans(modelarousalcat, ~`Event Name`))
+(emmeans(modelarousalcat, ~`Event Name`))
+  plot(emm_totalar)
+  (emmeans(modelarousalcat, list(pairwise ~ `Event Name`), adjust = "tukey"))
+emmeans_df2 <- as.data.frame(emm_totalar)
+emmeans_df2 <- emmeans_df2 %>%
+  mutate(Timepoint_num = recode(`Event Name`,
+                                "Baseline" = 0,
+                                "1 Month" = 1,
+                                "3 Months" = 3,
+                                "6 Months" = 7, 
+                                "12 Months" = 13, 
+                                "18 Months" = 19, 
+                                "24 Months" = 25))
+view(emmeans_df2)
+#check model assumptions
+jpeg("fsfiac_equalvariance.jpg", width = 1200, height = 1000)
+plot(resid(modelarousalcat) ~ fitted(modelarousalcat))  # Homoscedasticity
+abline(h = 0, col = "red")
+
+jpeg("fsfiac_normality.jpg", width = 1200, height = 1000)
+qqnorm(resid(modelarousalcat))  # Normality
+qqline(resid(modelarousalcat), col = "red")
+
+jpeg("fsfiac_histresidual.jpg", width = 1200, height = 1000)
+hist(resid(modelarousalcat), breaks = 30, main = "Residual Histogram") #Hist of Resid
+dev.off()
+```
+
+
+#lubrication
+```{r}
+modellu <- lmer(fsfi_lubrication ~ Timepoint_num15 + (1 | `Study ID`), 
+              data = baseline_2yr)
+summary(modellu)
+modellurs <- lmer(fsfi_lubrication ~ Timepoint_num15 + (Timepoint_num15 | `Study ID`), 
+              data = baseline_2yr)
+summary(modellurs)
+AIC(modellu,modellurs)
+#check model assumptions
+jpeg("fsfilu_equalvariance.jpg", width = 1200, height = 1000)
+plot(resid(modellu) ~ fitted(modellu))  # Homoscedasticity
+abline(h = 0, col = "red")
+
+jpeg("fsfilu_normality.jpg", width = 1200, height = 1000)
+qqnorm(resid(modellu))  # Normality
+qqline(resid(modellu), col = "red")
+
+jpeg("fsfilu_histresidual.jpg", width = 1200, height = 1000)
+hist(resid(modellu), breaks = 30, main = "Residual Histogram") #Hist of Resid
+dev.off()
+
+#categorical 
+modellucat <- lmer(fsfi_lubrication ~ `Event Name` + (1 | `Study ID`), 
+              data = baseline_2yr)
+summary(modellucat)
+#contrasts
+emm_totallu <-(emmeans(modellucat, ~`Event Name`))
+(emmeans(modellucat, ~`Event Name`))
+  plot(emm_totallu)
+  (emmeans(modellucat, list(pairwise ~ `Event Name`), adjust = "tukey"))
+emmeans_df3 <- as.data.frame(emm_totallu)
+emmeans_df3 <- emmeans_df3 %>%
+  mutate(Timepoint_num = recode(`Event Name`,
+                                "Baseline" = 0,
+                                "1 Month" = 1,
+                                "3 Months" = 3,
+                                "6 Months" = 7, 
+                                "12 Months" = 13, 
+                                "18 Months" = 19, 
+                                "24 Months" = 25))
+view(emmeans_df3)
+#check model assumptions
+jpeg("fsfilu_equalvariance.jpg", width = 1200, height = 1000)
+plot(resid(modellucat) ~ fitted(modellucat))  # Homoscedasticity
+abline(h = 0, col = "red")
+
+jpeg("fsfilu_normality.jpg", width = 1200, height = 1000)
+qqnorm(resid(modellucat))  # Normality
+qqline(resid(modellucat), col = "red")
+
+jpeg("fsfilu_histresidual.jpg", width = 1200, height = 1000)
+hist(resid(modellucat), breaks = 30, main = "Residual Histogram") #Hist of Resid
+dev.off()
+```
+
+#orgasm
+```{r}
+modelor <- lmer(fsfi_orgasm ~ Timepoint_num15 + (1 | `Study ID`), 
+              data = baseline_2yr)
+summary(modelor)
+modelorrs <- lmer(fsfi_orgasm ~ Timepoint_num15 + (Timepoint_num15 | `Study ID`), 
+              data = baseline_2yr)
+summary(modelorrs)
+AIC(modelor, modelorrs)
+#check model assumptions
+jpeg("fsfior_equalvariance.jpg", width = 1200, height = 1000)
+plot(resid(modelor) ~ fitted(modelor))  # Homoscedasticity
+abline(h = 0, col = "red")
+
+jpeg("fsfior_normality.jpg", width = 1200, height = 1000)
+qqnorm(resid(modelor))  # Normality
+qqline(resid(modelor), col = "red")
+
+jpeg("fsfior_histresidual.jpg", width = 1200, height = 1000)
+hist(resid(modelor), breaks = 30, main = "Residual Histogram") #Hist of Resid
+dev.off()
+
+#categorical 
+modelorcat <- lmer(fsfi_orgasm ~ `Event Name` + (1 | `Study ID`), 
+              data = baseline_2yr)
+summary(modelorcat)
+#contrasts
+emm_totalor <-(emmeans(modelorcat, ~`Event Name`))
+(emmeans(modelorcat, ~`Event Name`))
+  plot(emm_totalor)
+  (emmeans(modelorcat, list(pairwise ~ `Event Name`), adjust = "tukey"))
+emmeans_df4 <- as.data.frame(emm_totalor)
+emmeans_df4 <- emmeans_df4 %>%
+  mutate(Timepoint_num = recode(`Event Name`,
+                                "Baseline" = 0,
+                                "1 Month" = 1,
+                                "3 Months" = 3,
+                                "6 Months" = 7, 
+                                "12 Months" = 13, 
+                                "18 Months" = 19, 
+                                "24 Months" = 25))
+view(emmeans_df4)
+#check model assumptions
+jpeg("fsfior_equalvariance.jpg", width = 1200, height = 1000)
+plot(resid(modelorcat) ~ fitted(modelorcat))  # Homoscedasticity
+abline(h = 0, col = "red")
+
+jpeg("fsfior_normality.jpg", width = 1200, height = 1000)
+qqnorm(resid(modelorcat))  # Normality
+qqline(resid(modelorcat), col = "red")
+
+jpeg("fsfior_histresidual.jpg", width = 1200, height = 1000)
+hist(resid(modelorcat), breaks = 30, main = "Residual Histogram") #Hist of Resid
+dev.off()
+```
+#satisfaction
+```{r}
+modelsat <- lmer(fsfi_satisfaction ~ Timepoint_num15 + (1 | `Study ID`), 
+              data = baseline_2yr)
+summary(modelsat)
+modelsatrs <- lmer(fsfi_satisfaction ~ Timepoint_num15 + (Timepoint_num15 | `Study ID`), 
+              data = baseline_2yr)
+summary(modelsatrs)
+AIC(modelsat, modelsatrs)
+#check model assumptions
+jpeg("fsfisa_equalvariance.jpg", width = 1200, height = 1000)
+plot(resid(modelsat) ~ fitted(modelsat))  # Homoscedasticity
+abline(h = 0, col = "red")
+
+jpeg("fsfisa_normality.jpg", width = 1200, height = 1000)
+qqnorm(resid(modelsat))  # Normality
+qqline(resid(modelsat), col = "red")
+
+jpeg("fsfisa_histresidual.jpg", width = 1200, height = 1000)
+hist(resid(modelsat), breaks = 30, main = "Residual Histogram") #Hist of Resid
+dev.off()
+
+#categorical 
+modelsatcat <- lmer(fsfi_satisfaction ~ `Event Name` + (1 | `Study ID`), 
+              data = baseline_2yr)
+summary(modelsatcat)
+#contrasts
+emm_totalsat <-(emmeans(modelsatcat, ~`Event Name`))
+(emmeans(modelsatcat, ~`Event Name`))
+  plot(emm_totalsat)
+  (emmeans(modelsatcat, list(pairwise ~ `Event Name`), adjust = "tukey"))
+emmeans_df5 <- as.data.frame(emm_totalsat)
+emmeans_df5 <- emmeans_df5 %>%
+  mutate(Timepoint_num = recode(`Event Name`,
+                                "Baseline" = 0,
+                                "1 Month" = 1,
+                                "3 Months" = 3,
+                                "6 Months" = 7, 
+                                "12 Months" = 13, 
+                                "18 Months" = 19, 
+                                "24 Months" = 25))
+view(emmeans_df5)
+#check model assumptions
+jpeg("fsfisat_equalvariance.jpg", width = 1200, height = 1000)
+plot(resid(modelsatcat) ~ fitted(modelsatcat))  # Homoscedasticity
+abline(h = 0, col = "red")
+
+jpeg("fsfisat_normality.jpg", width = 1200, height = 1000)
+qqnorm(resid(modelsatcat))  # Normality
+qqline(resid(modelsatcat), col = "red")
+
+jpeg("fsfisat_histresidual.jpg", width = 1200, height = 1000)
+hist(resid(modelsatcat), breaks = 30, main = "Residual Histogram") #Hist of Resid
+dev.off()
+```
+#pain
+```{r}
+modelpa <- lmer(fsfi_pain ~ Timepoint_num15 + (1 | `Study ID`), 
+              data = baseline_2yr)
+summary(modelpa)
+modelpars <- lmer(fsfi_pain ~ Timepoint_num15 + (Timepoint_num15  | `Study ID`), 
+              data = baseline_2yr)
+summary(modelpars)
+AIC(modelpa, modelpars)
+#check model assumptions
+jpeg("fsfipa_equalvariance.jpg", width = 1200, height = 1000)
+plot(resid(modelpa) ~ fitted(modelpa))  # Homoscedasticity
+abline(h = 0, col = "red")
+
+jpeg("fsfipa_normality.jpg", width = 1200, height = 1000)
+qqnorm(resid(modelpa))  # Normality
+qqline(resid(modelpa), col = "red")
+
+jpeg("fsfipa_histresidual.jpg", width = 1200, height = 1000)
+hist(resid(modelpa), breaks = 30, main = "Residual Histogram") #Hist of Resid
+dev.off()
+
+#categorical 
+modelpacat <- lmer(fsfi_pain ~ `Event Name` + (1 | `Study ID`), 
+              data = baseline_2yr)
+summary(modelpacat)
+#contrasts
+emm_totalpa <-(emmeans(modelpacat, ~`Event Name`))
+(emmeans(modelpacat, ~`Event Name`))
+  plot(emm_totalpa)
+  (emmeans(modelpacat, list(pairwise ~ `Event Name`), adjust = "tukey"))
+emmeans_df6 <- as.data.frame(emm_totalpa)
+emmeans_df6 <- emmeans_df6 %>%
+  mutate(Timepoint_num = recode(`Event Name`,
+                                "Baseline" = 0,
+                                "1 Month" = 1,
+                                "3 Months" = 3,
+                                "6 Months" = 7, 
+                                "12 Months" = 13, 
+                                "18 Months" = 19, 
+                                "24 Months" = 25))
+view(emmeans_df6)
+#check model assumptions
+jpeg("fsfipa_equalvariance.jpg", width = 1200, height = 1000)
+plot(resid(modelpacat) ~ fitted(modelpacat))  # Homoscedasticity
+abline(h = 0, col = "red")
+
+jpeg("fsfipa_normality.jpg", width = 1200, height = 1000)
+qqnorm(resid(modelpacat))  # Normality
+qqline(resid(modelpacat), col = "red")
+
+jpeg("fsfipa_histresidual.jpg", width = 1200, height = 1000)
+hist(resid(modelpacat), breaks = 30, main = "Residual Histogram") #Hist of Resid
+dev.off()
+```

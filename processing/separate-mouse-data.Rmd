@@ -1,0 +1,40 @@
+---
+title: "separate mouse data"
+author: "Caroline Wheeler"
+date: "9/24/2024"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+
+library(tidyverse)
+```
+
+read in data
+```{r}
+# Rows are samples, Columns are microbes - note this includes human and mouse samples
+mic <- read.delim("/fs/ess/PAS1695/projects/georgia/data/2024-05-23_bracken-table.txt")
+# exactly the same as mic but includes human counts from STAR
+mic.h <- read.delim("/fs/ess/PAS1695/projects/georgia/data/2024-05-23_bracken-table_add-human.txt")
+# mic.h, in long form with full taxonomy, note this includes mouse samples 
+tax <- read.csv("/fs/ess/PAS1695/projects/georgia/data/2024-05-23_counts-taxonomy.csv")
+```
+
+filter to mouse samples 
+```{r}
+mic.m  <- mic %>%
+  filter(grepl("_C", sample))
+mic.h.m <- mic.h %>%
+  filter(grepl("_C", sample))
+tax.m <- tax %>%
+  filter(grepl("_C", sample))
+```
+
+
+```{r}
+write.csv(mic.m, "/fs/ess/PAS1695/projects/georgia/data/2024-05-23_bracken-table-mouse.csv")
+write.csv(mic.h.m, "/fs/ess/PAS1695/projects/georgia/data/2024-05-23_bracken-table_add-human-mouse.csv")
+write.csv(tax.m, "/fs/ess/PAS1695/projects/georgia/data/2024-05-23_counts-taxonomy-mouse.csv")
+```
+

@@ -1,0 +1,36 @@
+---
+title: "remove phi from redcap data"
+author: "Caroline Wheeler"
+date: "2024-01-12"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+
+library(tidyverse)
+```
+
+read in redcap data
+```{r}
+# mac file path
+file_dir <- "/Volumes/spakowicz/Georgia/data/raw/redcap/2023-10-05"
+# load all CSVs in the dir
+temp = list.files(path = file_dir, pattern="\\.csv$", full.names = TRUE)
+
+#for (i in 1:length(temp)) assign(paste0("fsfi_", substr(temp[i], 64, 67)), read.csv(temp[i]))
+df_list <- lapply(temp, read.csv)
+names(df_list) <- c("month12", "month18", "month1", "month24", "month3", "month6", "baseline")
+```
+
+remove PHI
+```{r}
+df_list <- lapply(df_list, function(x) {x <- x %>% select(-female_sexual_function_index_fsfi_timestamp, -the_female_sexual_distress_scale_timestamp, -provider_completing_pelvic_exam, -date_received, -date_collected, -prescription_details)})
+```
+
+write csv
+```{r}
+lapply(names(df_list), function(x) {write.csv(df_list[[x]], file = paste0("/Volumes/spakowicz/Georgia/data/raw/redcap/2023-10-05/cleaned/", x, ".csv"))})
+```
+
+

@@ -1,0 +1,36 @@
+---
+title: "georgia sample matching"
+author: "Caroline Wheeler"
+date: "2024-01-31"
+output: html_document
+---
+
+```{r setup, include=FALSE, warning=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+
+library(tidyverse)
+library(readxl)
+```
+
+read in
+```{r}
+key <- read.csv("../data/derived/2022-05-25_RNAseq_run1_sample-key.csv")
+
+# drop PHI
+pt.info <- readxl::read_xlsx("/Volumes/spakowicz/Georgia/OSU-19285-Georgia-patient-data.xlsx", skip = 4) %>%
+  select(-Name, -MRN, -Notes, -`Collection date`) %>%
+  mutate(subNum = as.integer(`Sample no.`))
+```
+
+combine key with time point
+```{r}
+key <- key %>% 
+  left_join(pt.info) %>%
+  filter(!is.na(subNum)) %>%
+  select(ptID, processed.date, subNum, file.name, Timepoint)
+```
+
+```{r}
+write.csv(key, "../data/derived/2022-05-25_RNAseq_run1_sample-key_w-timepoints.csv", row.names = F)
+```
+

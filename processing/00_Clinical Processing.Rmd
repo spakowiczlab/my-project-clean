@@ -1,0 +1,568 @@
+---
+title: "00_Clinical Processing"
+author: "Yogita Mehra and Julia Zalewski"
+date: "2025-01-31"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+
+library(tidyverse)
+library(dplyr)
+```
+
+```{r}
+clin <- read_csv("T:/Labs/Spakowicz/Georgia/data/raw/redcap/2025-02-19/P969LongitudinalChan_DATA_2025-02-19_1742.csv")
+#problems(clin)
+#data <- read.csv("T:/Labs/Spakowicz/Georgia/data/raw/redcap/2025-02-19/P969LongitudinalChan_DATA_2025-02-19_1742.csv", stringsAsFactors = FALSE)
+#tail(data)
+#summary(data)
+```
+
+```{r}
+filter_clean_clin <- clin %>%
+  select(record_id, redcap_event_name, age, stenosis_value, vagina_length, 
+         cancer_diagnosis, menopausal, fsfi_1, fsfi_2, fsfi_3, fsfi_4, fsfi_5, 
+         fsfi_6, fsfi_7, fsfi_8,
+         fsfi_9, fsfi_10, fsfi_11, fsfi_12, fsfi_13, fsfi_14, fsfi_15,
+         fsfi_16, fsfi_17, fsfi_18, fsfi_19, dilator_therapy_freq, 
+         dyspareunia_vas,cancer_diagnosis, stage_anal, stage_cervical, 
+         stage_endometrial, stage_rectal, stage_vaginal,
+         stage_vulvar, smoker_status, trt_plan_rt, radiation_treatment_type,
+         race_3b15df___18,	race_3b15df___19,	race_3b15df___20,	
+         race_3b15df___21,	race_3b15df___22,	race_3b15df___23,	race_3b15df___24,	
+         race_3b15df___25, education,	income,	how_many_children_do_you_h,	
+         do_you_have_a_partner_spou,	how_long_have_you_been_wit,	
+         employment_status,	if_other_please_describe, 
+         tx_plan_immuno___0,	tx_plan_immuno___1,	tx_plan_immuno___2,	tx_plan_immuno___3, tx_plan_chemo___0,	tx_plan_chemo___1,	tx_plan_chemo___2,	tx_plan_chemo___3, trt_plan_ebrt_dose,	trt_plan_ebrt_fractions,trt_plan_brachy_dose,	trt_plan_brachy_fractions) %>%
+  
+  rename(
+    "Study ID" = record_id,
+    "Event Name" = redcap_event_name,
+    "Age" = age,
+    "stenosis_value" = stenosis_value,
+    "vagina_length" = vagina_length,
+    "Cancer Diagnosis" = cancer_diagnosis,
+    "Menopause Status" = menopausal,
+    "sexattempt" = dyspareunia_vas,
+    "Partner/Spouse" = do_you_have_a_partner_spou,
+    "Years with partner/spouse" = how_long_have_you_been_wit,
+    "External Beam Radiation Dose" = trt_plan_ebrt_dose,
+    "External Beam Radiation Fractions" = trt_plan_ebrt_fractions,
+    "Brachytherapy Radiation Dose" = trt_plan_brachy_dose,
+    "Brachytherapy Radiation Fractions" = trt_plan_brachy_fractions
+  ) %>%
+  
+  mutate(
+    `Event Name` = ifelse(grepl("enrollment_and_dat_arm_1", `Event Name`), "Enrollment and Data Collection",
+                          ifelse(grepl("baseline_arm_1", `Event Name`), "Baseline",
+                                 ifelse(grepl("1_month_arm_1", `Event Name`), "1 month",
+                                        ifelse(grepl("3_month_arm_1", `Event Name`), "3 month",
+                                                ifelse(grepl("6_month_arm_1", `Event Name`), "6 month",
+                                                      ifelse(grepl("12_month_arm_1", `Event Name`), "12 month",
+                                                             ifelse(grepl("18_month_arm_1", `Event Name`), "18 month",
+                                                                    ifelse(grepl("24_month_arm_1", `Event Name`), "24 month", `Event Name`))))))))) %>%
+                            
+      mutate(
+    `Cancer Diagnosis` = ifelse(grepl("1", `Cancer Diagnosis`), "Anal",
+                                ifelse(grepl("2", `Cancer Diagnosis`), "Cervical",
+                                       ifelse(grepl("3", `Cancer Diagnosis`), "Endometrial",
+                                              ifelse(grepl("4", `Cancer Diagnosis`), "Rectal",
+                                                     ifelse(grepl("5", `Cancer Diagnosis`), "Vaginal",
+                                                            ifelse(grepl("6", `Cancer Diagnosis`), "Vulvar", NA))))))) %>%
+mutate(
+    `Gynecological Cancers Stage` = case_when(
+      stage_cervical %in% c(1, 2, 3, 4) ~ "I",
+      stage_cervical == 5 ~ "II",
+      stage_cervical %in% c(6, 7, 8, 9) ~ "III",
+      stage_cervical %in% c(10, 11) ~ "IV",
+      stage_vaginal == 1 ~ "I",
+      stage_vaginal == 2 ~ "II",
+      stage_vaginal == 3 ~ "III",
+      stage_vaginal %in% c(4, 5) ~ "IV",
+      stage_vulvar %in% c(1, 2) ~ "I",
+      stage_vulvar == 3 ~ "II",
+      stage_vulvar %in% c(4, 5, 6) ~ "III",
+      stage_vulvar %in% c(7, 8) ~ "IV",
+      stage_endometrial %in% c(1, 2) ~ "I",
+      stage_endometrial == 3 ~ "II",
+      stage_endometrial %in% c(4, 5, 6, 7) ~ "III",
+      stage_endometrial %in% c(8, 9) ~ "IV",
+      TRUE ~ NA_character_
+    )
+  ) %>%
+  mutate(
+    `Gastrointestinal Cancers Stage` = case_when(
+      stage_rectal == 1 ~ "I",
+      stage_rectal %in% c(2, 3, 4) ~ "II",
+      stage_rectal %in% c(5, 6, 7) ~ "III",
+      stage_rectal %in% c(8, 9, 10) ~ "IV",
+      stage_anal == 1 ~ "I",
+      stage_anal == 2 ~ "II",
+      stage_anal %in% c(3, 4, 5, 6) ~ "III",
+      stage_anal == 7 ~ "IV",
+      TRUE ~ NA_character_
+    )
+  ) %>%
+  mutate(
+    `Menopause Status` = ifelse(grepl("0", `Menopause Status`), "Pre-menopausal",
+                                ifelse(grepl("1", `Menopause Status`), "Post-menopausal", NA))) %>%
+  
+  
+  # filter(!(is.na('stenosis_value') & is.na('vagina_length'))
+  # ) %>%
+  #          
+           mutate(
+             `Event Name` = fct_relevel(`Event Name`,
+                               "Enrollment and Data Collection", 
+                               "Baseline",
+      "1 month",
+      "3 month",
+      "6 month",
+      "12 month",
+      "18 month",
+      "24 month")
+    ) %>%
+  mutate(
+    smoker_status = ifelse(grepl("1", `smoker_status`), "Never",
+                             ifelse(grepl("2", `smoker_status`), "Former",
+                                ifelse(grepl("3", `smoker_status`), "Current", 
+                                       NA))))%>%
+    mutate(
+    radiation_treatment_type = ifelse(grepl("0", `trt_plan_rt`), 
+                                      "External Beam Alone",
+                             ifelse(grepl("1", `trt_plan_rt`), 
+                                    "External Beam + Brachytherapy",
+                                NA)))%>%
+  mutate(
+    race =  ifelse(grepl("1", `race_3b15df___18`), "white", 
+            ifelse(grepl("1", `race_3b15df___19`), "hispanic", 
+            ifelse(grepl("1", `race_3b15df___20`), "black", 
+            ifelse(grepl("1", `race_3b15df___21`), "asian", 
+            ifelse(grepl("1", `race_3b15df___22`), "native", 
+            ifelse(grepl("1", `race_3b15df___23`), "middleeastern", 
+            ifelse(grepl("1", `race_3b15df___24`), "hawaiian", 
+            ifelse(grepl("1", `race_3b15df___25`), "other",
+  NA)))))))))%>%
+ mutate(Timepoint_num = recode(`Event Name`,
+                                "Baseline" = 0,
+                                "1 month" = 1,
+                                "3 month" = 4,
+                                "6 month" = 7, 
+                                "12 month" = 13, 
+                                "18 month" = 19, 
+                                "24 month" = 25))%>%
+  	
+mutate(`Years with partner/spouse` = case_when(
+    `Years with partner/spouse` == "36 1/2" ~ 36.5,
+    TRUE ~ as.numeric(`Years with partner/spouse`)
+  ))
+```
+#process vaginal length and vaginal stenosis
+```{r}
+filter_clean_clin <- filter_clean_clin %>%
+mutate(
+  vagina_length_clean = case_when(
+  vagina_length == "5" ~ 5,
+  vagina_length == "6" ~ 6,
+  vagina_length == "6.5" ~ 6.5,
+  vagina_length == "7" ~ 7,
+  vagina_length == "7.5" ~ 7.5,
+  vagina_length == "8" ~ 8,
+  vagina_length == "8.0" ~ 8,
+  vagina_length == "8.5"~8.5,
+  vagina_length == "9" ~ 9,
+  vagina_length == "9.5"~9.5,
+  vagina_length == "10" ~ 10,
+  vagina_length == "10.5" ~ 10.5,
+  vagina_length == "11" ~ 11,
+  vagina_length == "12" ~ 12,
+  vagina_length == "13" ~ 13,
+  vagina_length == ">10" ~ 10,
+  vagina_length == "0 cm - total obliteration of vagina" ~ 0,
+  TRUE ~ NA_real_  
+))%>%
+mutate(
+  stenosis_value_clean = case_when(
+  stenosis_value == "2" ~ 2,
+  stenosis_value == "2.5" ~ 2.5,
+  stenosis_value == "3" ~ 3,
+  stenosis_value == "3.0" ~ 3,
+  stenosis_value == "3.5" ~ 3.5,
+  stenosis_value == "4" ~ 4, 
+  stenosis_value == "2.5-3" ~ 2.5, 
+  stenosis_value == "1.5-2" ~ 1.5, 
+  stenosis_value == "1.5" ~ 1.5,
+  stenosis_value == ">3" ~ 3, 
+  )
+)%>%
+  mutate(
+    vagina_length_clean = as.numeric(vagina_length_clean),
+    stenosis_value_clean = as.numeric(stenosis_value_clean)
+  )
+```
+
+#count missing data
+```{r}
+#make a variable for if pt completed study or not
+clin_complete <- filter_clean_clin %>%
+  filter(`Event Name` %in% c("12 month", "18 month", "24 month")) %>%
+   select(`Study ID`, `Event Name`, vagina_length)%>%
+   mutate(completed = if_else(!is.na(vagina_length), "yes", "no"))%>%
+   filter(completed == "yes") %>%
+   distinct(`Study ID`) %>%
+  pull(`Study ID`)
+```
+
+#add in a change variable looking at just last - first timepoint
+#where the last timepoint is the average over 12,18,24 mo
+```{r}
+#make change looking at average over 12-24 months
+#filter to have just 12, 18, 24 mo timepoints
+lasttimepoints <- filter_clean_clin %>% 
+  filter(`Event Name` %in% c("12 month", "18 month", "24 month")) %>% 
+  mutate(`Event Name` = fct_relevel(`Event Name`, "12 month"))
+# Calculate the average
+lasttimepoints <- lasttimepoints %>%
+  group_by(`Study ID`) %>%
+  summarise(
+    meanvaglength = mean(vagina_length_clean, na.rm = TRUE))
+
+#merge average in
+filter_clean_clin<- filter_clean_clin %>%
+  left_join(lasttimepoints, by = c("Study ID"))
+#make a new variable that is the change with the average value
+baseline_clin_filter <- 
+  filter_clean_clin %>% 
+  filter(`Event Name` %in% c("Baseline"))%>%
+  select(`Study ID`, baseline_vag_length = vagina_length_clean)
+
+filter_clean_clin<- filter_clean_clin %>%
+  left_join(baseline_clin_filter, by = c("Study ID")) %>%
+  mutate(
+    changevaglength = meanvaglength - baseline_vag_length)%>%
+  mutate(
+    catvaglength = case_when(
+      is.na(changevaglength) ~ "missing",
+      changevaglength > 0 ~ "increase",
+      changevaglength < 0 ~ "decrease",
+      TRUE ~ "same"))
+
+#count the n of PtID for each category
+count_resultlength <- filter_clean_clin %>%
+filter(!is.na(catvaglength)) %>%
+  group_by(`Study ID`) %>%
+  slice(1) %>%  # Keep one row per patient
+  ungroup() %>%
+  group_by(catvaglength) %>%
+  summarise(
+    count = n(),
+    ptIDs = paste(`Study ID`, collapse = ", ")
+  )
+
+View(count_resultlength)
+
+#create the recovery variable
+filter_clean_clin<- filter_clean_clin %>%
+  mutate(
+    recovery = case_when(
+      catvaglength %in% c("increase", "same") ~ 1,
+      catvaglength == "decrease" ~ 0,
+      TRUE ~ NA_real_  # handles missing or unknown categories
+    )
+  )
+```
+
+#Calculate FSFI scores
+```{r}
+filter_clean_clin <- filter_clean_clin %>%
+mutate(fsfi_desire=((fsfi_1+fsfi_2)*0.6))%>%
+mutate(fsfi_arousal=((fsfi_3 + fsfi_4 + fsfi_5 + fsfi_6)*0.3))%>%
+mutate(fsfi_lubrication=((fsfi_7+fsfi_8+fsfi_9+fsfi_10)*0.3))%>%
+mutate(fsfi_orgasm=((fsfi_11+fsfi_12+fsfi_13)*0.4))%>%
+mutate(fsfi_satisfaction=((fsfi_14+fsfi_15+fsfi_16)*0.4))%>%
+mutate(fsfi_pain=((fsfi_17+fsfi_18+fsfi_19)*0.4))%>%
+mutate(fsfi_total=(fsfi_desire+fsfi_arousal+fsfi_lubrication+fsfi_orgasm+
+                     fsfi_satisfaction+fsfi_pain))
+```
+
+#create sexual activity binarization for fsfi score
+```{r}
+filter_clean_clin <- filter_clean_clin %>%
+  rowwise() %>%
+  mutate(
+    Count_0s = sum(c_across(fsfi_1:fsfi_19) == 0, na.rm = TRUE),
+    activity_status = case_when(
+      Count_0s < 8 & fsfi_total > 0 ~ "Active",
+      Count_0s >= 8 & fsfi_total > 0 ~ "Not Active",
+      TRUE ~ NA_character_
+    )
+  ) %>%
+  ungroup()
+
+# filter_clean_clin_activity <- filter_clean_clin %>%
+#   arrange(`Study ID`, `Event Name`) %>%  # Make sure data is in time order
+#   group_by(`Study ID`) %>%
+#   filter(!is.na(activity_status)) %>%
+#   slice_tail(n = 1) %>%
+#   mutate(
+#     active_binary = case_when(
+#       activity_status == "Active" ~ 1,
+#       TRUE ~ 0
+#     ))
+
+# filter_clean_clin_activity <- filter_clean_clin_activity %>% select(`Study ID`, 
+#                                                   `Event Name`, active_binary)
+# filter_clean_clin <- filter_clean_clin %>%
+#   left_join(filter_clean_clin_activity, by = "Study ID", "Event Name")
+```
+
+#make another sexual activity score from dyspareunia_vas
+```{r}
+# filter_clean_clin <- filter_clean_clin %>%
+#   mutate(dyspareunia_binary = case_when(
+#     sexattempt %in% c(0, 99) ~ 0,
+#     sexattempt %in% c(1, 2, 3) ~ 1,
+#     TRUE ~ NA_real_
+#     ),
+#     dyspareunia_binary = replace_na(dyspareunia_binary, 0)
+#   )
+
+```
+
+```{r}
+#investigate the sexual activity by comparing dyspareunia and fsfi 
+# activity <- filter_clean_clin  %>%
+#   filter(`Event Name` != "Enrollment and Data Collection")%>%
+# select(`Study ID`, `Event Name`, active_binary,
+#                         dyspareunia_binary)%>%
+#   mutate(agreement_status = case_when(
+#     dyspareunia_binary == 1 & active_binary == 1 ~ "Agree (1)",
+#     dyspareunia_binary == 0 & active_binary == 0 ~ "Agree (0)",
+#     dyspareunia_binary != active_binary          ~ "Disagree",
+#    ))
+# #count agreement_status
+# count_resultagree <- activity %>%
+# filter(!is.na(agreement_status)) %>%
+#   group_by(`Study ID`) %>%
+#   #slice(1) %>%                       # keep only one row per patient
+#   ungroup() %>%
+#   count(agreement_status)
+# view(count_resultagree)
+# 
+# #filter for just the patients that disagree on sexual activity
+# disagree <- activity %>%
+#   filter(agreement_status == "Disagree")
+# 
+# fsfi_total <- filter_clean_clin  %>%
+#   select(`Study ID`, `Event Name`, fsfi_total)
+# 
+# disagree <- disagree %>%
+#   left_join(fsfi_total, by = c("Study ID", "Event Name"))
+# 
+# #plot total FSFI to see if binarization is possible
+# library(ggplot2)
+# 
+# ggplot(disagree, aes(x = fsfi_total)) +
+#   geom_histogram(binwidth = 1, fill = "tomato", color = "black") +
+#   labs(
+#     title = "FSFI Total Score in Disagree Cases",
+#     x = "FSFI Total Score",
+#     y = "Count"
+#   ) +
+#   theme_minimal()
+# 
+# disagree <- disagree %>%
+#   mutate(sexualactivity = if_else(fsfi_total > 10, 1, 0))%>%
+#   select(`Study ID`, `Event Name`, sexualactivity)
+# 
+# #create final binary score to use in models
+# activity <- activity  %>%
+#   mutate(sexualactivity = case_when(
+#      agreement_status == "Agree (1)" ~ 1,
+#      agreement_status == "Agree (0)"~ 0,
+#      TRUE ~ NA_real_
+#    ))
+# 
+# activity <- activity%>%
+#   left_join(disagree, by = c("Study ID", "Event Name"))%>%
+#   mutate(
+#     sexualactivity = coalesce(sexualactivity.x, sexualactivity.y)
+#   ) %>%
+#   select(`Study ID`, `Event Name`, sexualactivity)
+# 
+# #merge into cleaned clinical data object
+# filter_clean_clin <- filter_clean_clin  %>%
+#   left_join(activity, by = c("Study ID", "Event Name")) 
+
+```
+
+#create the binary variable no dilator/no sex or yes dilator/yes sex
+```{r}
+
+filter_clean_clin <- filter_clean_clin %>%
+  mutate(
+    dilator_therapy_freq = replace_na(dilator_therapy_freq, 0),  # treat NA as 0
+    dilator_sexual = case_when(
+      dilator_therapy_freq > 0 & activity_status == "Active" ~ 1,
+      dilator_therapy_freq == 0 & activity_status == "Not Active" ~ 0,
+      TRUE ~ NA_real_
+    )
+  )%>%
+  mutate(
+    dilator_therapy_freq = replace_na(dilator_therapy_freq, 0),  # treat NA as 0
+    dilator_use = case_when(
+      dilator_therapy_freq > 0 ~ 1,
+      dilator_therapy_freq == 0 ~ 0)) 
+```
+
+#create cancer diagnosis binary variable
+```{r}
+filter_clean_clingi <- filter_clean_clin %>%
+  filter(!is.na(`Cancer Diagnosis`)) %>%   # Remove only rows with NA
+  mutate(
+    gyncancer = case_when(
+      `Cancer Diagnosis` %in% c("Anal", "Rectal") ~ 0,
+      TRUE ~ 1
+    )
+  )
+filter_clean_clingi <- filter_clean_clingi %>% select(`Study ID`, gyncancer)
+filter_clean_clin <- filter_clean_clin %>%
+  left_join(filter_clean_clingi, by = "Study ID")
+```
+
+#create chemotherapy and immunotherapy variables
+```{r}
+filter_clean_clin <- filter_clean_clin %>%
+  rowwise() %>%
+  mutate(chemotherapy = case_when(
+    sum(c_across(tx_plan_chemo___0:tx_plan_chemo___3)) == 0 ~ "unknown",
+    tx_plan_chemo___0 == 1 ~ "no",
+    TRUE ~ "yes"
+  )) %>%
+  mutate(immunotherapy = case_when(
+    sum(c_across(tx_plan_immuno___0:tx_plan_immuno___3)) == 0 ~ "unknown",
+    tx_plan_immuno___0 == 1 ~ "no",
+    TRUE ~ "yes"
+  )) %>%
+  ungroup()
+```
+
+#add menopausal status, cancer diagnosis, smoker status, and rt
+#into all timepoints instead of just enrollment
+```{r}
+characteristics <- filter_clean_clin %>%
+  filter(`Event Name` == "Enrollment and Data Collection") %>%
+  select(`Study ID`,`Menopause Status`, radiation_treatment_type, 
+         smoker_status, `Cancer Diagnosis`, immunotherapy, chemotherapy, 
+         education, income, race, `Years with partner/spouse`, 
+    `External Beam Radiation Dose`,
+    `External Beam Radiation Fractions`,
+    `Brachytherapy Radiation Dose`,
+    `Brachytherapy Radiation Fractions`, Age, `Partner/Spouse`,
+    employment_status, `Gastrointestinal Cancers Stage`, 
+    `Gynecological Cancers Stage`)%>% 
+   distinct(`Study ID`, .keep_all = TRUE)   
+
+filter_clean_clin <- filter_clean_clin %>%
+  left_join(characteristics, by = "Study ID", suffix = c("", "_enroll"))
+```
+
+#analyze missing data
+```{r}
+#pull in completed variable into full dataset
+filter_clean_clin <- filter_clean_clin %>%
+  mutate(completed_flag = if_else(`Study ID` %in% clin_complete, "yes", "no"))
+```
+
+
+#select only columns needs for analysis
+```{r}
+filter_clean_clin <- filter_clean_clin %>%
+  select(`Study ID`,`Event Name`, stenosis_value_clean, vagina_length_clean, 
+         recovery, Timepoint_num,
+         fsfi_desire, fsfi_arousal, fsfi_lubrication, fsfi_orgasm, 
+         fsfi_satisfaction, fsfi_pain, fsfi_total, activity_status,
+         dilator_sexual, dilator_use, gyncancer,
+         `Menopause Status_enroll`, radiation_treatment_type_enroll, 
+         smoker_status_enroll, `Cancer Diagnosis_enroll`, 
+         immunotherapy_enroll, chemotherapy_enroll, 
+         education_enroll, income_enroll, race_enroll, 
+         `Years with partner/spouse_enroll`, 
+    `External Beam Radiation Dose_enroll`,
+    `External Beam Radiation Fractions_enroll`,
+    `Brachytherapy Radiation Dose_enroll`,
+    `Brachytherapy Radiation Fractions_enroll`, Age_enroll, 
+    `Partner/Spouse_enroll`, employment_status_enroll, 
+    `Gastrointestinal Cancers Stage_enroll`, 
+    `Gynecological Cancers Stage_enroll`, completed_flag)
+filter_clean_clin <- filter_clean_clin %>%
+rename( #rename columns for table 1 
+    "Age" = Age_enroll,
+    "Years with partner/spouse" = `Years with partner/spouse_enroll`,
+    "Race" = race_enroll,
+    "Education" = education_enroll,
+    "Partner/Spouse" = `Partner/Spouse_enroll`,
+    "Income" = income_enroll,
+    "Employment" = employment_status_enroll,
+    "Smoking Status" = smoker_status_enroll,
+    "Menopausal Status" = `Menopause Status_enroll`,
+    "Cancer Diagnosis" = `Cancer Diagnosis_enroll`,
+    "Gynecological Cancers Stage" = `Gynecological Cancers Stage_enroll`,
+    "Gastrointestinal Cancers Stage" = `Gastrointestinal Cancers Stage_enroll`,
+    "Radiation Therapy" = radiation_treatment_type_enroll,
+    "Chemotherapy" = chemotherapy_enroll,
+    "Immunotherapy" = immunotherapy_enroll,
+    "External Beam Radiation Dose" = `External Beam Radiation Dose_enroll`,
+    "External Beam Radiation Fractions" = `External Beam Radiation Fractions_enroll`,
+    "Brachytherapy Radiation Dose" = `Brachytherapy Radiation Dose_enroll`,
+    "Brachytherapy Radiation Fractions" = `Brachytherapy Radiation Fractions_enroll`)
+```
+
+#stratified table 1 with p-values
+```{r}
+library(table1)
+library(tableone)
+myvars <- c("Age","Years with partner/spouse", "Race", "Education", 
+            "Partner/Spouse", "Income", "Employment", "Smoking Status", 
+            "Menopausal Status", "Cancer Diagnosis", "Gynecological Cancers Stage",
+            "Gastrointestinal Cancers Stage", "Radiation Therapy","Chemotherapy",
+            "Immunotherapy", "External Beam Radiation Dose", 
+            "External Beam Radiation Fractions", "Brachytherapy Radiation Dose", 
+            "Brachytherapy Radiation Fractions", "gyncancer")
+
+catvars <- c("Race", "Education", 
+            "Partner/Spouse", "Income", "Employment", "Smoking Status", 
+            "Menopausal Status", "Cancer Diagnosis", "Gynecological Cancers Stage",
+            "Gastrointestinal Cancers Stage", "Radiation Therapy","Chemotherapy",
+            "Immunotherapy", "gyncancer")
+demographics <- filter_clean_clin %>%
+  filter(`Event Name` == "Enrollment and Data Collection")%>%
+  group_by(`Study ID`) %>%
+  slice(1) %>%  # Keep one row per patient
+  ungroup()
+  head(demographics)
+#non stratified
+table1ns <- CreateTableOne(vars = myvars,data = demographics,factorVars = catvars)
+print(table1ns, showAllLevels = TRUE)
+# Convert to data frame
+table1_dfns <- print(table1ns, showAllLevels = TRUE, printToggle = FALSE)
+# Save to CSV
+write.csv(table1_dfns, file = "~/GitHub/georgia/exploratory/data/table1_outputns.csv", row.names = TRUE)
+
+#stratified
+table1 <- CreateTableOne(vars = myvars,strata = "completed_flag",data = demographics,factorVars = catvars)
+print(table1, showAllLevels = TRUE)
+# Convert to data frame
+table1_df <- print(table1, showAllLevels = TRUE, printToggle = FALSE)
+# Save to CSV
+write.csv(table1_df, "~/GitHub/georgia/exploratory/data/table1_outputs.csv", row.names = TRUE)
+```
+
+```{r}
+#saveRDS(filter_clean_clin, "../processing/data/ClinicalProcessing.RDS")
+saveRDS(filter_clean_clin, "../processing/data/ClinicalProcessing05OCT2025JAZ.RDS")
+```
+
+

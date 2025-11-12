@@ -1,0 +1,241 @@
+---
+title: "02_Vag Stenosis Changes"
+author: "Yogita Mehra"
+date: "2025-04-21"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+
+library(dplyr)
+library(lme4)
+library(lmerTest)
+library(ggplot2)
+```
+
+```{r}
+clin <- readRDS("../../georgia/Manuscript/clin.vag.cleaned.RDS") 
+```
+
+
+```{r}
+baseline_1yr <- clin %>% 
+  filter(Timepoint %in% c("Baseline", "12 Months")) %>%
+  mutate(Timepoint = factor(Timepoint, levels = c("Baseline", "12 Months")))
+```
+
+```{r}
+model <- lmer(stenosis_1 ~ Timepoint + (1 | `Study ID`), data = baseline_1yr)
+```
+
+```{r}
+summary(model)
+```
+
+```{r}
+baseline_1yr_summary <- baseline_1yr %>%
+  group_by(Timepoint) %>%
+  summarise(
+    mean_vag_stenosis = mean(stenosis_1, na.rm = TRUE),
+    se_vag_stenosis = sd(stenosis_1, na.rm = TRUE) / sqrt(n())
+  )
+```
+
+```{r}
+ggplot(baseline_1yr_summary, aes(x = Timepoint, y = mean_vag_stenosis, fill = Timepoint)) +
+  geom_col() +
+  geom_errorbar(aes(ymin = mean_vag_stenosis - se_vag_stenosis, 
+                    ymax = mean_vag_stenosis + se_vag_stenosis), 
+                width = 0.2) +
+  labs(
+    x = "Timepoint",
+    y = "Mean Vaginal Stenosis") +
+  theme_minimal() +
+  theme(
+    axis.title = element_text(face = "bold", color = "black", size = 14),
+    axis.text = element_text(face = "bold", color = "black", size = 12),
+    legend.position = "none")
+
+ggsave("../Manuscript/Figures/B-1yr_vag_Stenosis_changes.png", height = 4, width = 7, dpi = 300)
+```
+##Baseline to 2 years 
+
+```{r}
+baseline_2yr <- clin %>%
+  filter(Timepoint %in% c("Baseline", "24 Months")) %>%
+  mutate(Timepoint = factor(Timepoint, levels = c("Baseline", "24 Months")))
+```
+
+```{r}
+model2 <- lmer(stenosis_1 ~ Timepoint + (1 | `Study ID`), data = baseline_2yr)
+```
+
+```{r}
+isSingular(model2)
+```
+
+```{r}
+summary(model2)
+```
+
+```{r}
+baseline_2yr_summary <- baseline_2yr %>%
+  group_by(Timepoint) %>%
+  summarise(
+    mean_vag_stenosis = mean(stenosis_1, na.rm = TRUE),
+    se_vag_stenosis = sd(stenosis_1, na.rm = TRUE) / sqrt(n())
+  )
+```
+
+```{r}
+ggplot(baseline_2yr_summary, aes(x = Timepoint, y = mean_vag_stenosis, fill = Timepoint)) +
+  geom_col() +
+  geom_errorbar(aes(ymin = mean_vag_stenosis - se_vag_stenosis, 
+                    ymax = mean_vag_stenosis + se_vag_stenosis), 
+                width = 0.2) +
+  labs(
+    x = "Timepoint",
+    y = "Mean Vaginal stenosis") +
+  theme_minimal() +
+  theme(
+    axis.title = element_text(face = "bold", color = "black", size = 14),
+    axis.text = element_text(face = "bold", color = "black", size = 12),
+    legend.position = "none")
+
+ggsave("../Manuscript/Figures/B-2yr_vag_stenosis_changes.png", height = 4, width = 7, dpi = 300)
+```
+
+##1 year to 2 years
+
+```{r}
+oneyr_2yr <- clin %>%
+  filter(Timepoint %in% c("12 Months", "24 Months")) %>%
+  mutate(Timepoint = factor(Timepoint, levels = c("12 Months", "24 Months")))
+
+# Fit the linear mixed model
+model3 <- lmer(stenosis_1 ~ Timepoint + (1 | `Study ID`), data = oneyr_2yr)
+
+# Check if model is singular
+isSingular(model3)
+
+# Model summary
+summary(model3)
+
+# Summarize data for plotting
+oneyr_2yr_summary <- oneyr_2yr %>%
+  group_by(Timepoint) %>%
+  summarise(
+    mean_vag_stenosis = mean(stenosis_1, na.rm = TRUE),
+    se_vag_stenosis = sd(stenosis_1, na.rm = TRUE) / sqrt(n())
+  )
+
+# Plot bar graph with error bars
+ggplot(oneyr_2yr_summary, aes(x = Timepoint, y = mean_vag_stenosis, fill = Timepoint)) +
+  geom_col() +
+  geom_errorbar(aes(ymin = mean_vag_stenosis - se_vag_stenosis,
+                    ymax = mean_vag_stenosis + se_vag_stenosis),
+                width = 0.2) +
+  labs(
+    x = "Timepoint",
+    y = "Mean Vaginal Stenosis") +
+  theme_minimal() +
+  theme(
+    axis.title = element_text(face = "bold", color = "black", size = 14),
+    axis.text = element_text(face = "bold", color = "black", size = 12),
+    legend.position = "none")
+
+ggsave("../Manuscript/Figures/1-2yr_vag_stenosis_changes.png", height = 4, width = 7, dpi = 300)
+```
+
+##Post-rad
+```{r}
+baseline_postrad <- clin %>%
+  filter(Timepoint %in% c("Baseline", "1 Month", "3 Months", "6 Months", "12 Months", "18 Months", "24 Months")) %>%
+  mutate(Timepoint = factor(Timepoint, levels = c("Baseline", "1 Month", "3 Months", "6 Months", "12 Months", "18 Months", "24 Months")))
+
+# Fit the linear mixed-effects model
+model4 <- lmer(stenosis_1 ~ Timepoint + (1 | `Study ID`), data = baseline_postrad)
+
+summary(model4)
+
+baseline_postrad_summary <- baseline_postrad %>%
+  group_by(Timepoint) %>%
+  summarise(
+    mean_vag_stenosis = mean(stenosis_1, na.rm = TRUE),
+    se_vag_stenosis = sd(stenosis_1, na.rm = TRUE) / sqrt(n())
+  )
+
+ggplot(baseline_postrad_summary, aes(x = Timepoint, y = mean_vag_stenosis, fill = Timepoint)) +
+  geom_col() +
+  geom_errorbar(aes(ymin = mean_vag_stenosis - se_vag_stenosis,
+                    ymax = mean_vag_stenosis + se_vag_stenosis),
+                width = 0.2) +
+  labs(
+    x = "Timepoint",
+    y = "Mean Vaginal Diameter (cm)") +
+  theme_minimal() +
+  theme(
+    axis.title = element_text(face = "bold", color = "black", size = 14),
+    axis.text = element_text(face = "bold", color = "black", size = 12),
+    legend.position = "none")
+
+ggsave("../Manuscript/Figures/Post-rad_vag_stenosis_changes.png", height = 4, width = 7, dpi = 300)
+
+```
+```{r}
+baseline_postrad <- clin %>%
+  filter(Timepoint %in% c("Baseline", "1 Month", "3 Months", "6 Months", "12 Months", "18 Months", "24 Months")) %>%
+  mutate(
+    Timepoint = factor(Timepoint, 
+                       levels = c("Baseline", "1 Month", "3 Months", "6 Months", "12 Months", "18 Months", "24 Months")),
+    Timepoint_num = case_when(
+      Timepoint == "Baseline" ~ 0,
+      Timepoint == "1 Month" ~ 1,
+      Timepoint == "3 Months" ~ 3,
+      Timepoint == "6 Months" ~ 6,
+      Timepoint == "12 Months" ~ 12,
+      Timepoint == "18 Months" ~ 18,
+      Timepoint == "24 Months" ~ 24
+    )
+  )
+
+# Fit the linear mixed-effects model (same as before)
+model4 <- lmer(stenosis_1 ~ Timepoint_num + (1 | `Study ID`), data = baseline_postrad)
+
+summary(model4)
+
+
+# Create the plot
+ggplot(baseline_postrad, aes(x = Timepoint_num, y = stenosis_1)) +
+  # Individual lines
+  geom_line(aes(group = `Study ID`, color = "Individual"), 
+            alpha = 0.3, linewidth = 0.5) +
+  # Points for individual measurements
+  geom_point(aes(color = "Individual"), alpha = 0.3) +
+  # Group mean line
+  stat_summary(aes(group = 1, color = "Group Mean"), 
+               fun = mean, geom = "line", linewidth = 1.5) +
+  # Group mean points
+  stat_summary(aes(color = "Group Mean"), 
+               fun = mean, geom = "point", size = 3) +
+  # Confidence interval around group mean
+  stat_summary(aes(group = 1), 
+               fun.data = mean_cl_normal, 
+               geom = "ribbon", alpha = 0.2, fill = "darkred") +
+  labs(
+    x = "Timepoint",
+    y = "Vaginal Diameter (cm)",
+    color = "Legend"
+  ) +
+  scale_color_manual(values = c("Individual" = "gray", "Group Mean" = "darkred")) +
+  theme_minimal() +
+  theme(
+    axis.title = element_text(face = "bold", color = "black", size = 14),
+    axis.text = element_text(face = "bold", color = "black", size = 12),
+    legend.position = "bottom"
+  )
+
+ggsave("../Manuscript/Figures/Lineplot_vag_diameter_changes.png", height = 4, width = 7, dpi = 300)
+```
+

@@ -1,0 +1,67 @@
+---
+title: "Paired T tests"
+author: "Rebecca Hoyd"
+date: "2/24/2022"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+
+library(haven)
+library(tidyverse)
+```
+
+
+# Load data
+
+```{r}
+db <- read_spss("T:/Labs/Spakowicz/Georgia/data/derived/Vag length and stenosis by time point 2.23.22.sav") %>%
+  as.data.frame()
+```
+
+# Format
+
+```{r}
+db.form <- db %>%
+  filter(grepl("1_month", redcap_event_name) | grepl("baseline", redcap_event_name, ignore.case = T)) %>%
+  select(record_id, redcap_event_name, contains("measure")) %>%
+  gather(-record_id, -redcap_event_name, key = "measure", value = "result") %>%
+  filter(result != "" & !grepl("diff", result)) %>%
+  mutate(res2 = str_extract(result,"\\d+\\.\\d+" ),
+         res3 = ifelse(is.na(res2), str_extract(result, "\\d+"), NA),
+         fin.res = as.numeric(coalesce(res2,res3)),
+         meas.nam = ifelse(grepl("stenosis", measure), "stenosis", "length"),
+         time.name = ifelse(grepl("baseline", redcap_event_name), "baseline", "1month"),
+         fin.groupname = paste(meas.nam, time.name, sep = "x")) %>%
+  select(record_id, fin.res, fin.groupname) %>%
+  spread(key = fin.groupname, value = fin.res)
+
+db.sten <- db.form %>%
+  select(record_id, contains("sten")) %>%
+  drop_na()
+
+db.length <- db.form %>%
+  select(record_id, contains("length")) %>%
+  drop_na()
+```
+
+```{r}
+test <- db.sten$stenosisx1month-db.sten$stenosisxbaseline
+shapiro.test(test)
+
+test <- db.length$lengthx1month-db.length$lengthxbaseline
+shapiro.test(test)
+```
+# T tests
+
+## Length
+```{r}
+t.test(db.length$lengthx1month, db.length$lengthxbaseline, paired = TRUE, alternative = "two.sided")
+```
+
+## Stenosis
+
+```{r}
+wilcox.test(db.sten$stenosisx1month, db.sten$stenosisxbaseline, paired = T)
+```

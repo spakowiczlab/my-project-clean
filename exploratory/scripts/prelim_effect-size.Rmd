@@ -1,0 +1,49 @@
+---
+title: "prelim effect size plots"
+author: "Caroline Wheeler"
+date: "3/26/2024"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+
+library(tidyverse)
+library(ggplot2)
+```
+
+```{r}
+umod <- read.csv("../data/univariate-modeling.csv")
+mmod <- read.csv("../data/multivariate-modeling.csv")
+phylum <- read.csv("../data/phylum-labels.csv") %>%
+  rename("term" = mlabel)
+```
+
+```{r}
+umod %>%
+  left_join(phylum) %>%
+  filter(p.value <= 0.09) %>%
+  ggplot(aes(x=log2fc, y = reorder(term, log2fc), fill=phylum)) +
+  geom_bar(stat="identity") +
+  theme_bw() +
+  ylab("Microbe") +
+  xlab("Effect Size") +
+  ggtitle("| Worsened -->")
+
+#ggsave(file = "../figures/umod_effectSize.png", dev = "png", width = 6, height = 5, dpi = 600)
+```
+
+```{r}
+mmod %>%
+  left_join(phylum) %>%
+  filter(p.value <= 0.05) %>%
+  ggplot(aes(x=log2fc, y = reorder(term, log2fc), fill=phylum)) +
+  geom_bar(stat="identity") +
+  theme_bw() +
+  ylab("Microbe") +
+  xlab("Effect Size") +
+  ggtitle("<-- Not Worsened | Worsened -->")
+
+#ggsave(file = "../figures/mmod_effectSize.png", dev = "png", width = 6, height = 5, dpi = 600)
+```
+

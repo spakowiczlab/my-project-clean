@@ -1,0 +1,338 @@
+---
+title: "time-series-ratio"
+author: "Yunzhou Liu"
+date: "6/16/2022"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+library(dplyr)
+library(tidyr)
+library(ggplot2)
+library(nlme)
+```
+
+
+```{r cars}
+sample_key <- read.csv("../data/derived/2022-05-25_RNAseq_run1_sample-key.csv", stringsAsFactors = F)
+geo_taxo <- read.csv("/fs/ess/PAS1695/georgia-processing/data_0.66/georg_taxo.csv", stringsAsFactors = F)
+ciber_out <- read.csv("../data/STAR-gene-table-ciber-out.csv", stringsAsFactors = F)
+```
+
+
+
+```{r pressure, echo=FALSE}
+# 
+
+tax <- geo_taxo %>%
+  select(sample, genus, exo.ra)%>%
+  filter(genus %in% c("g__Prevotella","g__Lactobacillus", "g__Candida"))%>%
+  mutate(genus = gsub("g__","",genus))%>%
+  group_by(sample, genus)%>%
+  summarise(ra = sum(exo.ra))%>%
+  spread(key=genus, value = ra)%>%
+  mutate(LP.ratio = Lactobacillus/Prevotella,
+         ave = (Lactobacillus+Prevotella)/2)
+
+ciber <- ciber_out%>%
+  rename("sample" = "Mixture")%>%
+  select(sample, Neutrophils)
+
+duplicated(sample_key$ptID)
+
+time_series <- sample_key %>%
+  rename("sample"="file.name")%>%
+  filter(ptID %in% sample_key$ptID[duplicated(sample_key$ptID)])%>%
+  mutate(sample = gsub("_1.fastq","",sample))%>%
+  left_join(tax, by = "sample")%>%
+  left_join(ciber, by = "sample")%>%
+  group_by(ptID)%>%
+  mutate(days = difftime(processed.date, processed.date[1], units = "days"),
+         days = as.numeric(days),
+         type = ifelse(days == 0, 1,
+                       ifelse(days == max(days), 5, 3)),
+         Neutrophil_new = Neutrophils/(max(Neutrophils)/max(ave)),
+         type = ifelse(X == 13, 2,
+                       ifelse(X == 15, 4, type)),
+         LP.log = log10(LP.ratio))%>%
+  ungroup()
+
+saveRDS(time_series, file = "../data/derived/lp-ratio_time-series.RData")
+```
+
+Model 
+```{r}
+time_series <- readRDS("../data/derived/lp-ratio_time-series.RData")
+
+# time_series %>%
+#   ggplot(aes(x = factor(type, level = c("Start", "early mid","mid","late mid","End"))))+
+#   geom_col(aes(y = ave))+
+#   geom_point(aes(y = Neutrophil_new))+
+#   facet_wrap(~ptID, scales = "free_y")+
+#   scale_x_discrete(labels=c("Start" = "1", "early mid" = "2",
+#                               "mid" = "3", "late mid"="4","End"="5"))+
+#   xlab("Colletion order")
+mod <- lme(LP.log ~ days, random = ~1 | ptID, data = time_series)
+
+summary(mod)
+
+eq <- paste0("P = 0.05")
+
+```
+Visualize
+
+```{r}
+## NOTE: sacle_y_continuous(trans("log10)) tranform the actual data, when creating a model, use log transformed data.
+## scale transform data first and then change the y-axis label. 
+## abline intercept uses the transformed number 
+## hline intercept uses the axis number
+## to only transform the axis, use coord_trans()
+time_series %>%
+  ggplot(aes(x=days, y = LP.ratio))+
+  geom_point(aes(group = ptID, color=ptID), alpha = 0.2)+
+  geom_line(aes(group = ptID, color=ptID), alpha = 0.2)+
+  geom_smooth(method = "lm", se=FALSE, color="red", formula = y ~ x)+
+  scale_y_continuous(trans = "log10")+
+  geom_text(x = 270, y = 5, label = eq,size=6, fontface="italic",check_overlap = T)+
+  theme_bw()+
+  theme(axis.title = element_text(size = 15),
+        legend.title = element_text(size = 15),
+        legend.text = element_text(size = 12),
+        axis.text.y = element_text(size = 12),
+        legend.position = "None")+
+  ylab("Lactobacillus-Prevotella ratio")+
+  xlab("Days from the Start of Treatment")
+
+ggsave("../figures/poster/LP.png", height = 5, width = 8.5)
+```
+
+
+```{r}
+
+time_series %>%
+  ggplot(aes(x=days, y = LP.ratio))+
+  # geom_point(aes(group = ptID, color=ptID), 
+  #            alpha = 0.2)+
+  geom_line(aes(group = ptID), 
+            alpha = 0.2,
+            color = "black",
+            show.legend = FALSE)+
+  geom_smooth(method = "lm", 
+              color= "firebrick", 
+              formula = y ~ x)+
+  scale_y_continuous(trans = "log10")+
+  geom_text(x = 250, 
+            y = 5, 
+            label = eq,
+            size = 3, 
+            fontface="italic",
+            check_overlap = T)+
+  theme_bw()+
+  ylab("Lactobacillus-Prevotella ratio")+
+  xlab("Days from the Start of Treatment")
+
+
+ggsave("../figures/grant/LP-ratio-by-time.png", height = 3, width = 3)
+```
+
+
+Visualize for the astro22 conference
+
+```{r}
+
+time_series %>%
+  ggplot(aes(x=days, y = LP.ratio))+
+  # geom_point(aes(group = ptID, color=ptID), 
+  #            alpha = 0.2)+
+  geom_line(aes(group = ptID), 
+            alpha = 0.2,
+            color = "black",
+            show.legend = FALSE)+
+  geom_smooth(method = "lm", 
+              color= "firebrick", 
+              formula = y ~ x)+
+  scale_y_continuous(trans = "log10")+
+  geom_text(x = 250, 
+            y = 5, 
+            label = eq,
+            size = 5, 
+            fontface="italic",
+            check_overlap = T)+
+  theme_bw()+
+  ylab("Lactobacillus-Prevotella ratio")+
+  xlab("Days from the Start of Treatment")
+
+
+ggsave("../figures/poster/astro22/LP-ratio-by-time.png", height = 5, width = 6)
+
+```
+
+Split by type of radiation to see if there is a difference in the change treatment type.
+
+```{r}
+
+rad <- read.csv("../data/redcap_id-and-radtype.csv") %>%
+  mutate(rad_type = as.factor(radiation_treatment_type))
+
+rad_series <- 
+  time_series %>%
+  mutate(record_id = as.numeric(gsub("G0", "", ptID))) %>%
+  left_join(rad) %>%
+  mutate(log.lp = log10(LP.ratio))
+
+rad_series %>%
+  ggplot(aes(x=days, y = log.lp))+
+  geom_line(aes(group = ptID), 
+            alpha = 0.2,
+            show.legend = FALSE)+
+  geom_smooth(method = "lm",
+              aes(color = rad_type)) +
+  theme_bw()+
+  ylab("Log(Lactobacillus-Prevotella ratio)")+
+  xlab("Days from the Start of Treatment")+
+  scale_color_brewer(palette = "Set1")
+
+
+ggsave("../figures/poster/astro22/LP-ratio-by-time_rad-type.png", height = 5, width = 6)
+```
+
+Does the amount of Candida change over the course of treatment?
+
+```{r}
+time_series %>%
+  ggplot(aes(x=days, y = Candida))+
+  geom_line(aes(group = ptID), 
+            alpha = 0.2,
+            color = "black",
+            show.legend = FALSE)+
+  geom_smooth(method = "lm", 
+              color= "firebrick", 
+              formula = y ~ x)+
+  scale_y_continuous(trans = "log10")+
+  geom_text(x = 250, 
+            y = max(time_series$Candida), 
+            label = "P = 0.2",
+            size = 5, 
+            fontface="italic",
+            check_overlap = T)+
+  theme_bw()+
+  ylab("Candida Abundance")+
+  xlab("Days from the Start of Treatment")
+
+
+ggsave("../figures/Candida-by-time.png", height = 3, width = 3)
+```
+
+Check signficance of Candida
+```{r}
+mod1 <- lme(Candida ~ days, random = ~1 | ptID, data = time_series)
+
+summary(mod1)
+```
+
+
+
+```{r}
+x <- nlme::lme(log.lp ~ days*rad_type,
+               random = ~1 | ptID,
+            data = rad_series)
+
+summary(x)
+```
+```{r}
+y <- nlme::lme(log.lp ~ days:rad_type,
+               random = ~1 | ptID,
+            data = rad_series)
+
+summary(y)
+```
+
+```{r}
+time_series %>%
+  ggplot(aes(x=days, y = Neutrophils))+
+  stat_smooth(method = lm,se = FALSE)+
+  geom_point(aes(group = ptID, color=ptID))+
+  geom_line(aes(group = ptID, color=ptID))
+
+
+time_series%>%
+  ggplot(aes(x = LP.ratio, y = Neutrophils))+
+  geom_point()+
+  xlim(0,15)
+  scale_x_continuous(trans = "log10")+
+  stat_smooth(method = lm)+
+    
+
+c <- ggplot(mtcars, aes(cyl,qsec))
+c + stat_smooth()
+c + stat_smooth() + geom_point()
+```
+
+
+
+
+
+
+```{r}
+mean_s <- mean(filter(time_series, type == 1)$LP.ratio)
+mean_e <- mean(filter(time_series, type == 5)$LP.ratio)
+
+SE <- time_series%>%
+  filter(!type %in% c(2,3,4))%>%
+  mutate(type = ifelse(type == 1, 2,3))%>%
+  ggplot(aes(x = type, y = LP.ratio))+
+  geom_point(aes(group = ptID, color=ptID),alpha = 0.2)+
+  geom_line(aes(group = ptID, color=ptID),alpha = 0.2)+
+  stat_smooth(method = "lm", se=FALSE, color="red", formula = y ~ x)+
+  scale_x_continuous(labels = c("Start","End"),breaks = c(2,3),limits= c(1.7,3.3))+
+  geom_text(x = 3, y = 5, label = eq,size=6, fontface="italic",check_overlap = T)+
+  scale_y_continuous(trans = "log10")+
+  xlab("Specimen collection time")+
+  theme_bw()+
+  theme(axis.title = element_text(size = 15),
+        legend.title = element_text(size = 15),
+        legend.text = element_text(size = 12),
+        axis.text.y = element_text(size = 12),
+        legend.position = "None")+
+  ylab("Lactobacillus-Prevotella ratio")+
+  xlab("Days from the Start of Treatment")
+
+SE.g <- time_series%>%
+  filter(!type %in% c(2,3,4))%>%
+  mutate(type = ifelse(type == 1, 2,3))%>%
+  ggplot(aes(x = type, y = LP.ratio))+
+  geom_point(aes(group = ptID, color=ptID),alpha = 0.2)+
+  geom_line(aes(group = ptID, color=ptID),alpha = 0.2)+
+  stat_smooth(method = "lm", se=FALSE, color="red", formula = y ~ x)+
+  scale_x_continuous(labels = c("Start","End"),breaks = c(2,3),limits= c(1.7,3.3))+
+  geom_text(x = 3, y = 5, label = eq,size=4, fontface="italic",check_overlap = T)+
+  scale_y_continuous(trans = "log10")+
+  xlab("Specimen collection time")+
+  theme_bw()+
+  theme(axis.title = element_text(size = 8),
+        legend.title = element_text(size = 8),
+        legend.text = element_text(size = 6),
+        axis.text.y = element_text(size = 6),
+        legend.position = "None")+
+  ylab("Lactobacillus-Prevotella ratio")+
+  xlab("Days from the Start of Treatment")
+
+ggsave("~/georgia/figures/poster/LP_SE.png", SE, height = 5, width = 8.5)
+ggsave("~/georgia/figures/grant/LP_SE.png", SE.g, height = 3, width = 5)
+  
+#   
+#   scale_y_continuous(trans = "log10")
+# diff <- time_series %>%
+#   group_by(ptID)%>%
+#   summarise(LP.change = LP.ratio[which.max(days)] - LP.ratio[which.min(days)])%>%
+#   mutate(type = ifelse(LP.change > 0, "pos", "neg"),
+#          LP.change = log10(abs(LP.change)))
+# 
+#   ggplot(diff)+
+#   geom_col(aes(x = ptID, y = LP.change))+
+#     scale_y_continuous(trans = "log10")
+
+  
+```
+
+Note that the `echo = FALSE` parameter was added to the code chunk to prevent printing of the R code that generated the plot.

@@ -1,0 +1,66 @@
+---
+title: "cibersort-box"
+author: "Yunzhou Liu"
+date: "6/14/2022"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+library(ggplot2)
+library(tidyr)
+library(dplyr)
+library(viridis)
+```
+
+## R Markdown
+
+```{r cars}
+ciber.out <- read.csv("../data/STAR-gene-table-ciber-out.csv")
+```
+
+## Including Plots
+
+You can also embed plots, for example:
+
+```{r pressure, echo=FALSE}
+ciber.out %>%
+  select(Neutrophils, Macrophages.M0, Macrophages.M1, Macrophages.M2, 
+         Mast.cells.activated, Mixture) %>%
+  rename("M0 Macrophages" = "Macrophages.M0",
+         "M1 Macrophages" = "Macrophages.M1",
+         "M2 Macrophages" = "Macrophages.M2",
+         "Activated Mast Cells" = "Mast.cells.activated") %>%
+  gather(key = immun.cell, value=count, -Mixture)%>%
+  ggplot(aes(x = Mixture, y = immun.cell, fill= count)) + 
+  geom_tile()+
+  theme(axis.text.x=element_blank(),
+        axis.ticks.x=element_blank())+
+  scale_x_discrete(expand = expansion(0))+ 
+  scale_y_discrete(expand = expansion(0))+
+  scale_fill_viridis() +
+  labs(x = "Samples",
+       y = "",
+       fill = "Frac.") 
+
+ggsave("../figures/grant/heatmap_immuncell.png", height = 3, width = 4)
+```
+
+```{r}
+ciber.out %>%
+  select(-RMSE,-P.value,-Correlation)%>%
+  gather(key = immun.cell, value=count, -Mixture) %>%
+  mutate(cell.name = gsub("\\.", " ", immun.cell)) %>%
+  ggplot(aes(x = Mixture, y = cell.name, fill= count)) + 
+  geom_tile() +
+  scale_fill_viridis() +
+  theme_bw(base_size = 18) +
+  theme(axis.text.x=element_blank(),
+        axis.ticks.x=element_blank())+
+  labs(x = "Samples",
+       y = "", 
+       fill = "Fraction\nImmune Cells")
+
+ggsave("../figures/poster/heatmap_immuncell.png", height = 6, width = 112)
+```
+
+Note that the `echo = FALSE` parameter was added to the code chunk to prevent printing of the R code that generated the plot.

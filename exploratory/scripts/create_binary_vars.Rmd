@@ -1,0 +1,188 @@
+---
+title: "create binary vars of interest"
+author: "Caroline Wheeler"
+date: "2/1/2024"
+output: html_document
+---
+Notes: 
+FSFI - low score is bad, high score is good
+  less than 26 => dysfunction
+
+length 
+stenosis score - smaller value worse? 
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+
+library(tidyverse)
+library(foreign)
+```
+
+read in fsfi at baseline and 1 month, and microbiome samples
+```{r}
+fsfi <-read.csv("/fs/ess/PAS1695/projects/georgia/redcap/baseline.csv")
+fsfi.1 <-read.csv("/fs/ess/PAS1695/projects/georgia/redcap/month1.csv")
+fsfi.3 <- read.csv("/fs/ess/PAS1695/projects/georgia/redcap/month3.csv")
+fsfi.6 <-read.csv("/fs/ess/PAS1695/projects/georgia/redcap/month6.csv")
+fsfi.12 <-read.csv("/fs/ess/PAS1695/projects/georgia/redcap/month12.csv")
+fsfi.18 <-read.csv("/fs/ess/PAS1695/projects/georgia/redcap/month18.csv")
+fsfi.24 <-read.csv("/fs/ess/PAS1695/projects/georgia/redcap/month24.csv")
+
+# key for filtering
+key <- read.csv("../data/derived/2022-05-25_RNAseq_run1_sample-key_w-timepoints.csv") %>%
+  filter(Timepoint == "Baseline")
+```
+
+Combine baseline and 1 month
+```{r}
+fsfi <- fsfi %>%
+  select(-X) %>%
+  rename_with( ~ paste0(.x, ".baseline"), -record_id)
+fsfi.1 <- fsfi.1 %>%
+  select(-X) %>%
+  rename_with( ~ paste0(.x, ".1month"), -record_id)
+fsfi.3 <- fsfi.3 %>%
+  select(-X) %>%
+  rename_with( ~ paste0(.x, ".3month"), -record_id)
+fsfi.6 <- fsfi.6 %>%
+  select(-X) %>%
+  rename_with( ~ paste0(.x, ".6month"), -record_id)
+fsfi.12 <- fsfi.12 %>%
+  select(-X) %>%
+  rename_with( ~ paste0(.x, ".12month"), -record_id)
+fsfi.18 <- fsfi.18 %>%
+  select(-X) %>%
+  rename_with( ~ paste0(.x, ".18month"), -record_id)
+fsfi.24 <- fsfi.24 %>%
+  select(-X) %>%
+  rename_with( ~ paste0(.x, ".24month"), -record_id)
+
+fsfi.comb <- list(fsfi, fsfi.1, fsfi.3, fsfi.6, fsfi.12, fsfi.18, fsfi.24) %>% 
+  reduce(left_join, by = "record_id") %>%
+  filter(record_id %in% key$subNum)
+```
+
+fix length variable
+```{r}
+fsfi.comb <- fsfi.comb %>%
+  mutate(vagina_length.baseline = as.double(gsub("\\s*cm|>","", vagina_length.baseline)),
+         vagina_length.1month = as.double(gsub("\\s*cm|>","", vagina_length.1month)),
+         vagina_length.3month = as.double(gsub("\\s*cm|>","", vagina_length.3month)),
+         vagina_length.6month = as.double(gsub("\\s*cm|>","", vagina_length.6month)),
+         vagina_length.12month = as.double(gsub("\\s*cm|>","", vagina_length.12month)),
+         vagina_length.18month = as.double(gsub("\\s*cm|>","", vagina_length.18month)),
+         vagina_length.24month = as.double(gsub("\\s*cm|>","", vagina_length.24month)))
+```
+
+examine variables from baseline to 1 month
+fsfi: 16 pt
+stenosis and length: 17 pt
+```{r}
+# FSFI total score
+fsfi.comb %>%
+  ggplot(aes(x = FSFI_Total.3month - FSFI_Total.baseline)) +
+  geom_histogram() 
+
+# stenosis
+fsfi.comb %>%
+  ggplot(aes(x = stenosis_value.1month - stenosis_value.baseline)) +
+  geom_histogram() 
+
+# length
+fsfi.comb %>%
+  ggplot(aes(x = as.double(vagina_length.6month) - as.double(vagina_length.baseline))) +
+  geom_histogram() 
+```
+
+create binary variables
+
+get 6 month OR 3 month OR 1 month
+```{r}
+fsfi.tot <- fsfi.comb %>%
+  mutate(FSFI.change = ifelse(!is.na(FSFI_Total.6month), FSFI_Total.6month - FSFI_Total.baseline,
+                              ifelse(!is.na(FSFI_Total.3month), FSFI_Total.3month - FSFI_Total.baseline, 
+                                     ifelse(!is.na(FSFI_Total.1month), FSFI_Total.1month - FSFI_Total.baseline, NA))),
+         fsfi.bin = ifelse(FSFI.change >= 0, "Improved", "Worsened"),
+         length.change = ifelse(!is.na(vagina_length.6month), vagina_length.6month - vagina_length.baseline,
+                              ifelse(!is.na(vagina_length.3month), vagina_length.3month - vagina_length.baseline, 
+                                     ifelse(!is.na(vagina_length.1month), vagina_length.1month - vagina_length.baseline, NA))),
+         length.bin = ifelse(length.change >= 0, "Improved", "Worsened")) %>%
+  select(record_id, fsfi.bin) %>%
+  filter(!is.na(fsfi.bin))
+```
+
+```{r}
+fsfi.hist <- fsfi.comb %>%
+  mutate(FSFI.change = ifelse(!is.na(FSFI_Total.6month), FSFI_Total.6month - FSFI_Total.baseline,
+                              ifelse(!is.na(FSFI_Total.3month), FSFI_Total.3month - FSFI_Total.baseline, 
+                                     ifelse(!is.na(FSFI_Total.1month), FSFI_Total.1month - FSFI_Total.baseline, NA))),
+         fsfi.bin = ifelse(FSFI.change >= 0, "Improved", "Worsened"),
+         length.change = ifelse(!is.na(vagina_length.6month), vagina_length.6month - vagina_length.baseline,
+                              ifelse(!is.na(vagina_length.3month), vagina_length.3month - vagina_length.baseline, 
+                                     ifelse(!is.na(vagina_length.1month), vagina_length.1month - vagina_length.baseline, NA))),
+         length.bin = ifelse(length.change >= 0, "Improved", "Worsened")) %>%
+  select(record_id, fsfi.bin, FSFI.change) %>%
+  filter(!is.na(fsfi.bin))
+
+fsfi.hist %>%
+  ggplot(aes(x = FSFI.change)) +
+  geom_histogram(binwidth = 1) +
+  geom_vline(xintercept = 0, linetype = "dashed", color = "red")
+
+ggsave("../figures/naa_fsfi_hist.png", height = 3, width = 5)
+```
+
+
+<!-- lets look at all time points, if any negative change => WORSENED -->
+<!-- ```{r} -->
+<!-- fsfi.tot <- fsfi.comb %>% -->
+<!--   mutate(fsfi.1 = fsfi.comb$FSFI_Total.1month - fsfi.comb$FSFI_Total.baseline, -->
+<!--          fsfi.3 = fsfi.comb$FSFI_Total.3month - fsfi.comb$FSFI_Total.baseline, -->
+<!--          fsfi.6 = fsfi.comb$FSFI_Total.6month - fsfi.comb$FSFI_Total.baseline, -->
+<!--          fsfi.12 = fsfi.comb$FSFI_Total.12month - fsfi.comb$FSFI_Total.baseline, -->
+<!--          fsfi.18 = fsfi.comb$FSFI_Total.18month - fsfi.comb$FSFI_Total.baseline, -->
+<!--          fsfi.24 = fsfi.comb$FSFI_Total.24month - fsfi.comb$FSFI_Total.baseline) %>% -->
+<!--   select(record_id, fsfi.1, fsfi.3, fsfi.6, fsfi.12, fsfi.18, fsfi.24) %>% -->
+<!--   rowwise() %>% -->
+<!--   mutate(x = min(fsfi.1, fsfi.3, fsfi.6, fsfi.12, fsfi.18, fsfi.24, na.rm = T)) %>% -->
+<!--   filter(!is.infinite(x)) %>% -->
+<!--   mutate(fsfi.bin = ifelse(x < 0, "Worsened", "Not Worsened")) %>% -->
+<!--   select(record_id, fsfi.bin)  -->
+<!-- ``` -->
+
+<!-- ```{r} -->
+<!-- fsfi.comb <- fsfi.comb %>%  -->
+<!--   mutate(stenosis.dif = fsfi.comb$stenosis_value.1month - fsfi.comb$stenosis_value.baseline, -->
+<!--          stenosis.dif.bin = ifelse(stenosis.dif < 0, "decrease","increase/no change"), -->
+<!--          pain.dif = fsfi.comb$FSFI_Pain.1month - fsfi.comb$FSFI_Pain.baseline, -->
+<!--          pain.dif.bin = ifelse(pain.dif < 0, "decrease","increase/no change"), -->
+<!--          lubrication.dif = fsfi.comb$FSFI_Lubrication.1month - fsfi.comb$FSFI_Lubrication.baseline, -->
+<!--          lubrication.dif.bin = ifelse(lubrication.dif < 0, "decrease","increase/no change"), -->
+<!--          length.dif = as.double(fsfi.comb$vagina_length.1month) - as.double(fsfi.comb$vagina_length.baseline), -->
+<!--          length.dif.bin = ifelse(length.dif < 0, "decrease","increase/no change"), -->
+<!--          fsfi.total.dif = fsfi.comb$FSFI_Total.1month - fsfi.comb$FSFI_Total.baseline, -->
+<!--          fsfi.total.dif.bin = ifelse(fsfi.total.dif < 0, "decrease", "increase/no change"), -->
+<!--          fsds.total.dif = fsfi.comb$FSDS_Total.1month - fsfi.comb$FSDS_Total.baseline, -->
+<!--          fsds.total.dif.bin = ifelse(fsds.total.dif > 0, "increase", "decrease/no change") -->
+<!--          ) %>% -->
+<!--   select(record_id, pain.dif.bin, stenosis.dif.bin, lubrication.dif.bin, length.dif.bin, fsfi.total.dif.bin, fsds.total.dif.bin) -->
+<!-- ``` -->
+
+
+<!-- # FSFI total score binary 1 month and 6 month -->
+
+<!-- get 6 month OR 1 month -->
+<!-- ```{r} -->
+<!-- fsfi.tot <- fsfi.comb %>% -->
+<!--   mutate(FSFI.change = ifelse(!is.na(FSFI_Total.6month), FSFI_Total.6month - FSFI_Total.baseline, -->
+<!--                               ifelse(!is.na(FSFI_Total.1month), FSFI_Total.1month - FSFI_Total.baseline, NA)), -->
+<!--          fsfi.bin = ifelse(FSFI.change >= 0, "Worsened", "Improved")) %>% -->
+<!--   select(record_id, fsfi.bin) %>% -->
+<!--   filter(!is.na(fsfi.bin)) -->
+<!-- ``` -->
+
+save table
+```{r}
+write.csv(fsfi.tot, "../data/binary_variables.csv", row.names = F)
+```
+

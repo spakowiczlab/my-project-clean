@@ -1,0 +1,168 @@
+---
+title: "georgia-radiation"
+author: "Yunzhou Liu and Dan Spakowicz"
+date: "8/4/2022"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+library(tidyverse)
+library(lme4)
+library(lmerTools)
+```
+
+```{r read in data}
+rad <- read.csv("../data/redcap_id-and-radtype.csv", header = TRUE, stringsAsFactors = F)
+
+head(rad)
+```
+
+```{r}
+pt.key <- read.csv("../data/derived/2022-05-25_RNAseq_run1_sample-key.csv", header = TRUE, stringsAsFactors = F)
+
+head(pt.key)
+```
+
+```{r}
+microbe <- read.csv("/fs/ess/PAS1695/georgia-processing/data_0.66/georg_taxo.csv", header = TRUE, stringsAsFactors = F)
+
+dim(microbe)
+head(microbe)
+```
+
+filter to two samples, how many 1,2s in first(baseline)
+
+```{r join files}
+temp <- pt.key %>%
+  mutate(record_id = as.numeric(gsub("G0","",ptID)))%>%
+  ## G023 filtered out bc the period btwn 1 and 2 sample is too long
+  filter(!ptID == "G023")%>%
+  inner_join(rad)%>%
+  rename("rad_type" = "radiation_treatment_type")%>%
+  ## match the variable in microbe
+  mutate(file.name = gsub("_1.fastq","",file.name),
+         processed.date = as.Date(processed.date),
+         rad_type = as.factor(rad_type))
+
+head(temp)
+```
+
+
+```{r}
+
+micro <- microbe %>%
+  dplyr::select(sample, Taxonomy, genus, exo.ra)%>%
+  filter(genus %in% c("g__Prevotella", "g__Lactobacillus"))%>%
+  rename("file.name" = "sample")%>%
+  group_by(file.name,genus)%>%
+  summarise(ra = sum(exo.ra))%>%
+  ungroup()
+
+dup <- temp$ptID[duplicated(temp$ptID)]
+
+
+# histo_1v2 <- temp%>%
+#   filter(ptID %in% dup)%>%
+#   group_by(ptID)%>%
+#   arrange(processed.date)%>%
+#   slice(1:2)%>%
+#   mutate(time = difftime(processed.date, processed.date[1], unit = "days"))%>%
+#   filter(!time == 0)%>%
+#   ggplot()+
+#   geom_histogram(aes(x = time), binwidth = 5)
+  
+
+ovst <- temp %>%
+  filter(ptID %in% dup)%>%
+  group_by(ptID)%>%
+  arrange(processed.date)%>%
+  slice(1:2)%>%
+  mutate(timeline = ifelse(difftime(processed.date[1],processed.date, unit = "days") == 0,
+                           "baseline", "after rad"),
+         rad_type = as.factor(rad_type))%>%
+  ungroup()%>%
+  left_join(micro, by= "file.name")%>%
+  spread(key = genus, value = ra)%>%
+  mutate(LP.ratio = log(g__Lactobacillus/g__Prevotella))%>%
+  gather(key = genus, value = ra, c("g__Lactobacillus","g__Prevotella"))%>%
+  group_by(ptID, genus)%>%
+  arrange(processed.date)%>%
+  mutate(difference = ra-ra[1],
+         ratio.diff = LP.ratio-LP.ratio[1],
+         timeline = factor(timeline, level = c('baseline', 'after rad')))%>%
+  ungroup()
+
+head(ovst)
+saveRDS(ovst, file = "../data/derived/lp-ratio_first-two-tp.RDS")
+# ovst2 <- temp %>%
+#   filter(ptID %in% dup)%>%
+#   group_by(ptID)%>%
+#   arrange(processed.date)%>%
+#   slice(1:2)%>%
+#   mutate(timeline = ifelse(difftime(processed.date[1],processed.date, unit = "days") == 0,
+#                                "baseline", "after rad"),
+#          rad_type = as.factor(rad_type))%>%
+#   ungroup()%>%
+#   left_join(micro, by= "file.name")%>%
+#   spread(key = genus, value = ra)%>%
+#   mutate(LP.ratio = log(g__Lactobacillus/g__Prevotella))
+```
+
+
+```{r}
+## baseline after rad plot
+plot_1 <- ovst%>%
+  dplyr::select(ptID, LP.ratio, timeline, rad_type, file.name)%>%
+  distinct()%>%
+  ggplot(aes(x = factor(timeline, level = c('baseline', 'after rad')), y = LP.ratio,
+                   color = rad_type, fill = rad_type))+
+  geom_point()+
+  geom_smooth(aes(group = rad_type), method = "lm", fill = NA)+
+  geom_line(aes(group = ptID),alpha = 0.2)+
+  xlab("timeline")
+
+## p vs. l (x vs. y) plot
+plot_2 <- ovst %>%
+  dplyr::select(ptID, genus, difference, rad_type, file.name)%>%
+  spread(key = genus, value = difference)%>%
+  ggplot(aes(x = g__Prevotella, y = g__Lactobacillus, color = rad_type,fill = rad_type))+
+  geom_point()+
+  geom_smooth(method = "lm", se = FALSE)
+  
+
+model <- lm(LP.ratio~timeline:rad_type, ovst2)
+summary(model)
+confint(model)
+predictInterval(model)   # for various model predictions, possibly with new data
+
+REsim(model)             # mean, median and sd of the random effect estimates
+
+plotREsim(REsim(model))  # plot the interval estimates
+
+
+# 
+# 
+# y <- ovst%>%
+#   select(ptID, ratio.diff, rad)%>%
+#   distinct()%>%
+#   filter(!ratio.diff == 0)
+#   ggplot()+
+#   geom_boxplot(aes(x = rad, y = ratio.diff))
+  
+
+## coord flip, make date as date object
+ptvtime <- temp %>%
+  filter(ptID %in% dup)%>%
+  group_by(ptID)%>%
+  mutate(days = difftime(processed.date, processed.date[1],units = "days"))%>%
+  ggplot()+
+  geom_point(aes(x = ptID, y = days, color = rad_type))+
+  coord_flip()+
+  xlab("Patient ID")+
+  ylab("Days")
+
+ggsave("~/patient&time.png", ptvtime)
+  
+```
+
+Note that the `echo = FALSE` parameter was added to the code chunk to prevent printing of the R code that generated the plot.

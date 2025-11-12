@@ -1,0 +1,36 @@
+---
+title: "file locations/descriptions"
+author: "Caroline Wheeler"
+date: "9/24/2024"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+Some initial data file locations and descriptions for georgia to get you started 
+
+```{r}
+# Rows are samples, Columns are microbes - note this includes human and mouse samples
+mic <- read.delim("/fs/ess/PAS1695/projects/georgia/data/2024-05-23_bracken-table.txt")
+
+# exactly the same as mic but includes human counts from STAR
+mic.h <- read.delim("/fs/ess/PAS1695/projects/georgia/data/2024-05-23_bracken-table_add-human.txt")
+
+# Rows are samples, Columns are microbes - microbiome data for 12 mice, filtered version of mic
+mouse.mic <- read.csv("/fs/ess/PAS1695/projects/georgia/data/2024-05-23_bracken-table-mouse.csv")
+
+# exactly the same as above but includes human counts from STAR, filtered version of mic.h
+mouse.mic.h <- read.csv("/fs/ess/PAS1695/projects/georgia/data/2024-05-23_bracken-table_add-human-mouse.csv")
+
+# mic.h, in long form with full taxonomy, note this includes mouse samples 
+tax <- read.csv("/fs/ess/PAS1695/projects/georgia/data/2024-05-23_counts-taxonomy.csv")
+
+# tax, but filtered to mouse samples only
+mouse.tax <- read.csv("/fs/ess/PAS1695/projects/georgia/data/2024-05-23_counts-taxonomy-mouse.csv")
+
+# sample key, it looks like this only includes the first batch of samples (n=62)
+# CD can make a version that includes the batch 2 samples 
+key <- read.csv("../data/derived/2022-05-25_RNAseq_run1_sample-key_w-timepoints.csv")
+```

@@ -1,0 +1,431 @@
+﻿"Study ID","Timepoint","Age","stenosis_value","vagina_length","Cancer Diagnosis","Menopause Status"
+1,"Enrollment and Data Collection",61,NA,NA,"Rectal","Post-menopausal"
+2,"Enrollment and Data Collection",61,NA,NA,"Rectal","Post-menopausal"
+3,"Enrollment and Data Collection",62,NA,NA,"Rectal","Post-menopausal"
+4,"Enrollment and Data Collection",55,NA,NA,"Anal","Post-menopausal"
+5,"Enrollment and Data Collection",64,NA,NA,"Endometrial","Post-menopausal"
+6,"Enrollment and Data Collection",59,NA,NA,"Vaginal","Post-menopausal"
+7,"Enrollment and Data Collection",56,NA,NA,"Cervical","Post-menopausal"
+8,"Enrollment and Data Collection",61,NA,NA,"Cervical","Post-menopausal"
+9,"Enrollment and Data Collection",45,NA,NA,"Rectal","Pre-menopausal"
+10,"Enrollment and Data Collection",38,NA,NA,"Cervical","Post-menopausal"
+11,"Enrollment and Data Collection",64,NA,NA,"Rectal","Post-menopausal"
+12,"Enrollment and Data Collection",54,NA,NA,"Rectal","Pre-menopausal"
+13,"Enrollment and Data Collection",32,NA,NA,"Rectal","Pre-menopausal"
+14,"Enrollment and Data Collection",75,NA,NA,"Cervical","Post-menopausal"
+15,"Enrollment and Data Collection",73,NA,NA,"Anal","Post-menopausal"
+16,"Enrollment and Data Collection",71,NA,NA,"Rectal","Post-menopausal"
+17,"Enrollment and Data Collection",49,NA,NA,"Anal","Pre-menopausal"
+18,"Enrollment and Data Collection",75,NA,NA,"Cervical","Post-menopausal"
+19,"Enrollment and Data Collection",63,NA,NA,"Endometrial","Post-menopausal"
+20,"Enrollment and Data Collection",77,NA,NA,"Endometrial","Post-menopausal"
+21,"Enrollment and Data Collection",48,NA,NA,"Cervical","Pre-menopausal"
+22,"Enrollment and Data Collection",NA,NA,NA,"Rectal","Pre-menopausal"
+23,"Enrollment and Data Collection",63,NA,NA,"Endometrial","Pre-menopausal"
+24,"Enrollment and Data Collection",73,NA,NA,"Cervical","Post-menopausal"
+25,"Enrollment and Data Collection",61,NA,NA,"Cervical","Post-menopausal"
+26,"Enrollment and Data Collection",60,NA,NA,"Endometrial","Post-menopausal"
+27,"Enrollment and Data Collection",42,NA,NA,"Cervical","Pre-menopausal"
+28,"Enrollment and Data Collection",67,NA,NA,"Endometrial","Post-menopausal"
+29,"Enrollment and Data Collection",NA,NA,NA,"Cervical","Post-menopausal"
+30,"Enrollment and Data Collection",57,NA,NA,"Cervical","Post-menopausal"
+31,"Enrollment and Data Collection",44,NA,NA,"Cervical","Pre-menopausal"
+32,"Enrollment and Data Collection",60,NA,NA,"Cervical","Post-menopausal"
+33,"Enrollment and Data Collection",90,NA,NA,"Cervical","Post-menopausal"
+34,"Enrollment and Data Collection",33,NA,NA,"Rectal","Pre-menopausal"
+35,"Enrollment and Data Collection",52,NA,NA,"Cervical","Pre-menopausal"
+36,"Enrollment and Data Collection",40,NA,NA,"Cervical","Pre-menopausal"
+37,"Enrollment and Data Collection",53,NA,NA,"Endometrial","Pre-menopausal"
+38,"Enrollment and Data Collection",60,NA,NA,"Cervical","Post-menopausal"
+39,"Enrollment and Data Collection",36,NA,NA,"Rectal","Pre-menopausal"
+40,"Enrollment and Data Collection",28,NA,NA,"Cervical","Pre-menopausal"
+41,"Enrollment and Data Collection",NA,NA,NA,"Cervical","Pre-menopausal"
+42,"Enrollment and Data Collection",36,NA,NA,"Endometrial","Pre-menopausal"
+43,"Enrollment and Data Collection",60,NA,NA,"Endometrial","Post-menopausal"
+44,"Enrollment and Data Collection",47,NA,NA,"Cervical","Pre-menopausal"
+45,"Enrollment and Data Collection",73,NA,NA,"Endometrial","Pre-menopausal"
+46,"Enrollment and Data Collection",51,NA,NA,"Rectal","Pre-menopausal"
+47,"Enrollment and Data Collection",65,NA,NA,"Anal","Post-menopausal"
+48,"Enrollment and Data Collection",66,NA,NA,"Endometrial","Post-menopausal"
+49,"Enrollment and Data Collection",62,NA,NA,"Anal","Post-menopausal"
+50,"Enrollment and Data Collection",50,NA,NA,"Rectal",NA
+51,"Enrollment and Data Collection",NA,NA,NA,"Endometrial","Post-menopausal"
+52,"Enrollment and Data Collection",61,NA,NA,"Endometrial","Post-menopausal"
+53,"Enrollment and Data Collection",52,NA,NA,"Rectal",NA
+54,"Enrollment and Data Collection",43,NA,NA,"Cervical","Pre-menopausal"
+55,"Enrollment and Data Collection",55,NA,NA,"Rectal","Post-menopausal"
+56,"Enrollment and Data Collection",37,NA,NA,"Cervical","Pre-menopausal"
+57,"Enrollment and Data Collection",30,NA,NA,"Cervical","Pre-menopausal"
+58,"Enrollment and Data Collection",64,NA,NA,"Vaginal","Post-menopausal"
+59,"Enrollment and Data Collection",41,NA,NA,"Cervical","Pre-menopausal"
+60,"Enrollment and Data Collection",65,NA,NA,"Endometrial","Post-menopausal"
+61,"Enrollment and Data Collection",62,NA,NA,"Cervical","Post-menopausal"
+62,"Enrollment and Data Collection",44,NA,NA,"Rectal","Pre-menopausal"
+63,"Enrollment and Data Collection",35,NA,NA,"Cervical","Pre-menopausal"
+64,"Enrollment and Data Collection",46,NA,NA,"Cervical","Pre-menopausal"
+65,"Enrollment and Data Collection",37,NA,NA,"Cervical","Post-menopausal"
+66,"Enrollment and Data Collection",61,NA,NA,"Endometrial","Post-menopausal"
+67,"Enrollment and Data Collection",39,NA,NA,"Cervical","Pre-menopausal"
+68,"Enrollment and Data Collection",61,NA,NA,"Anal","Post-menopausal"
+69,"Enrollment and Data Collection",48,NA,NA,"Rectal","Pre-menopausal"
+70,"Enrollment and Data Collection",70,NA,NA,"Anal","Post-menopausal"
+71,"Enrollment and Data Collection",39,NA,NA,"Cervical","Pre-menopausal"
+72,"Enrollment and Data Collection",39,NA,NA,"Cervical","Pre-menopausal"
+1,"Baseline",NA,"3","8",NA,NA
+2,"Baseline",NA,"3.5","10",NA,NA
+3,"Baseline",NA,"2.5","10",NA,NA
+4,"Baseline",NA,"3.5","13",NA,NA
+5,"Baseline",NA,"3.5","12",NA,NA
+6,"Baseline",NA,"3.5","10",NA,NA
+7,"Baseline",NA,"4","12",NA,NA
+8,"Baseline",NA,"3","10",NA,NA
+9,"Baseline",NA,"3.5","7",NA,NA
+10,"Baseline",NA,"3","11",NA,NA
+11,"Baseline",NA,"3.5","9.5",NA,NA
+12,"Baseline",NA,"4","10",NA,NA
+13,"Baseline",NA,"3","9",NA,NA
+14,"Baseline",NA,"3.5","11",NA,NA
+15,"Baseline",NA,"3","7",NA,NA
+16,"Baseline",NA,NA,NA,NA,NA
+17,"Baseline",NA,NA,NA,NA,NA
+18,"Baseline",NA,"3","9",NA,NA
+19,"Baseline",NA,NA,NA,NA,NA
+20,"Baseline",NA,"4","10.5",NA,NA
+21,"Baseline",NA,"4","12",NA,NA
+22,"Baseline",NA,"3.5","difficult to assess full length",NA,NA
+23,"Baseline",NA,"3.5","10.5",NA,NA
+24,"Baseline",NA,"3.5","8",NA,NA
+25,"Baseline",NA,"2.5","definite measurement difficult  ",NA,NA
+26,"Baseline",NA,"3.5","9",NA,NA
+27,"Baseline",NA,NA,NA,NA,NA
+28,"Baseline",NA,NA,NA,NA,NA
+29,"Baseline",NA,NA,"9.5",NA,NA
+30,"Baseline",NA,"3.5","9",NA,NA
+31,"Baseline",NA,"3.5","9",NA,NA
+32,"Baseline",NA,"3","8.5",NA,NA
+33,"Baseline",NA,"3.5","9.5",NA,NA
+34,"Baseline",NA,"3","10.5",NA,NA
+35,"Baseline",NA,"3.5","9",NA,NA
+36,"Baseline",NA,"3.5","11",NA,NA
+37,"Baseline",NA,"3","12",NA,NA
+38,"Baseline",NA,NA,NA,NA,NA
+39,"Baseline",NA,"4","9.5",NA,NA
+40,"Baseline",NA,NA,NA,NA,NA
+42,"Baseline",NA,"2.5","10",NA,NA
+43,"Baseline",NA,NA,NA,NA,NA
+44,"Baseline",NA,"3.5","9",NA,NA
+45,"Baseline",NA,"3.5","9.5",NA,NA
+46,"Baseline",NA,NA,NA,NA,NA
+47,"Baseline",NA,"2.5","9.5",NA,NA
+48,"Baseline",NA,"3","11",NA,NA
+49,"Baseline",NA,"2.5","9",NA,NA
+50,"Baseline",NA,"3","11",NA,NA
+51,"Baseline",NA,"2.5","10",NA,NA
+52,"Baseline",NA,"2.5","9.5",NA,NA
+53,"Baseline",NA,NA,NA,NA,NA
+54,"Baseline",NA,NA,NA,NA,NA
+55,"Baseline",NA,"2.5","10",NA,NA
+56,"Baseline",NA,NA,NA,NA,NA
+57,"Baseline",NA,"3.5","10",NA,NA
+58,"Baseline",NA,"3.0","9.5",NA,NA
+59,"Baseline",NA,"3.0","10.5",NA,NA
+60,"Baseline",NA,"3.5","10",NA,NA
+61,"Baseline",NA,NA,NA,NA,NA
+62,"Baseline",NA,"4","9",NA,NA
+63,"Baseline",NA,NA,NA,NA,NA
+64,"Baseline",NA,NA,NA,NA,NA
+65,"Baseline",NA,"3","9",NA,NA
+66,"Baseline",NA,"3.5","10",NA,NA
+67,"Baseline",NA,NA,NA,NA,NA
+68,"Baseline",NA,"3","8.5",NA,NA
+69,"Baseline",NA,"3",">10",NA,NA
+70,"Baseline",NA,"3.5","9.5",NA,NA
+71,"Baseline",NA,"2.5","could not be assessed due to extent of tumor",NA,NA
+72,"Baseline",NA,"3.0","10",NA,NA
+1,"1 Month",NA,"3","10",NA,NA
+2,"1 Month",NA,"3","9",NA,NA
+3,"1 Month",NA,NA,"9",NA,NA
+4,"1 Month",NA,NA,NA,NA,NA
+5,"1 Month",NA,"3","10.5",NA,NA
+6,"1 Month",NA,"3","9",NA,NA
+7,"1 Month",NA,"4","11",NA,NA
+9,"1 Month",NA,"4","9.5",NA,NA
+10,"1 Month",NA,"3","10",NA,NA
+11,"1 Month",NA,"3.5","10.5",NA,NA
+12,"1 Month",NA,"3","10",NA,NA
+13,"1 Month",NA,"3","10",NA,NA
+14,"1 Month",NA,"3","9.5",NA,NA
+16,"1 Month",NA,NA,NA,NA,NA
+18,"1 Month",NA,NA,NA,NA,NA
+20,"1 Month",NA,"3","10",NA,NA
+21,"1 Month",NA,NA,NA,NA,NA
+22,"1 Month",NA,NA,NA,NA,NA
+23,"1 Month",NA,"3.5","7.5",NA,NA
+24,"1 Month",NA,"3.5","9",NA,NA
+25,"1 Month",NA,"2.5","9.5",NA,NA
+26,"1 Month",NA,"3",">10",NA,NA
+27,"1 Month",NA,"3","11",NA,NA
+28,"1 Month",NA,"3","9.5",NA,NA
+30,"1 Month",NA,"2.5","8",NA,NA
+31,"1 Month",NA,"3","10",NA,NA
+32,"1 Month",NA,NA,NA,NA,NA
+33,"1 Month",NA,"2.5","9.5",NA,NA
+35,"1 Month",NA,"3.0","10",NA,NA
+36,"1 Month",NA,"3.0","10",NA,NA
+37,"1 Month",NA,"2.5","10",NA,NA
+38,"1 Month",NA,"3","8.5",NA,NA
+39,"1 Month",NA,NA,NA,NA,NA
+42,"1 Month",NA,"2","10",NA,NA
+43,"1 Month",NA,"2.5","8.5",NA,NA
+44,"1 Month",NA,NA,NA,NA,NA
+45,"1 Month",NA,"3","8",NA,NA
+46,"1 Month",NA,NA,NA,NA,NA
+47,"1 Month",NA,NA,NA,NA,NA
+48,"1 Month",NA,NA,NA,NA,NA
+49,"1 Month",NA,NA,NA,NA,NA
+50,"1 Month",NA,NA,NA,NA,NA
+51,"1 Month",NA,"2.5",NA,NA,NA
+52,"1 Month",NA,"2.5","9.5",NA,NA
+53,"1 Month",NA,NA,NA,NA,NA
+54,"1 Month",NA,"3.0","10",NA,NA
+55,"1 Month",NA,NA,NA,NA,NA
+56,"1 Month",NA,"3.0","10.5",NA,NA
+57,"1 Month",NA,NA,"8",NA,NA
+58,"1 Month",NA,NA,"7.5",NA,NA
+59,"1 Month",NA,"3.0","10",NA,NA
+60,"1 Month",NA,"3.0","9.5",NA,NA
+62,"1 Month",NA,"4","9",NA,NA
+63,"1 Month",NA,NA,NA,NA,NA
+64,"1 Month",NA,"3.5","8.5",NA,NA
+65,"1 Month",NA,"3","9.5",NA,NA
+66,"1 Month",NA,"3","9",NA,NA
+67,"1 Month",NA,NA,NA,NA,NA
+68,"1 Month",NA,NA,NA,NA,NA
+69,"1 Month",NA,NA,NA,NA,NA
+70,"1 Month",NA,NA,NA,NA,NA
+71,"1 Month",NA,NA,"pt only able to tolerate 1 finger insterted",NA,NA
+72,"1 Month",NA,NA,"9.5",NA,NA
+5,"3 Months",NA,NA,NA,NA,NA
+6,"3 Months",NA,"3","8",NA,NA
+7,"3 Months",NA,NA,NA,NA,NA
+9,"3 Months",NA,NA,NA,NA,NA
+10,"3 Months",NA,NA,NA,NA,NA
+11,"3 Months",NA,NA,NA,NA,NA
+12,"3 Months",NA,NA,NA,NA,NA
+15,"3 Months",NA,"2.5","7",NA,NA
+16,"3 Months",NA,NA,NA,NA,NA
+17,"3 Months",NA,NA,NA,NA,NA
+18,"3 Months",NA,NA,NA,NA,NA
+24,"3 Months",NA,NA,NA,NA,NA
+25,"3 Months",NA,NA,NA,NA,NA
+26,"3 Months",NA,NA,NA,NA,NA
+27,"3 Months",NA,NA,NA,NA,NA
+28,"3 Months",NA,NA,NA,NA,NA
+30,"3 Months",NA,NA,NA,NA,NA
+31,"3 Months",NA,NA,NA,NA,NA
+32,"3 Months",NA,"3","8",NA,NA
+35,"3 Months",NA,"3.5","10",NA,NA
+37,"3 Months",NA,NA,NA,NA,NA
+38,"3 Months",NA,NA,NA,NA,NA
+39,"3 Months",NA,NA,NA,NA,NA
+42,"3 Months",NA,NA,NA,NA,NA
+43,"3 Months",NA,NA,NA,NA,NA
+44,"3 Months",NA,NA,NA,NA,NA
+45,"3 Months",NA,NA,NA,NA,NA
+46,"3 Months",NA,NA,NA,NA,NA
+47,"3 Months",NA,NA,NA,NA,NA
+48,"3 Months",NA,NA,NA,NA,NA
+49,"3 Months",NA,NA,NA,NA,NA
+50,"3 Months",NA,NA,NA,NA,NA
+51,"3 Months",NA,NA,NA,NA,NA
+52,"3 Months",NA,NA,NA,NA,NA
+53,"3 Months",NA,NA,NA,NA,NA
+54,"3 Months",NA,NA,NA,NA,NA
+55,"3 Months",NA,NA,NA,NA,NA
+56,"3 Months",NA,NA,NA,NA,NA
+57,"3 Months",NA,NA,NA,NA,NA
+58,"3 Months",NA,NA,NA,NA,NA
+59,"3 Months",NA,NA,NA,NA,NA
+62,"3 Months",NA,NA,NA,NA,NA
+63,"3 Months",NA,NA,NA,NA,NA
+64,"3 Months",NA,NA,NA,NA,NA
+66,"3 Months",NA,NA,NA,NA,NA
+68,"3 Months",NA,NA,NA,NA,NA
+69,"3 Months",NA,"3",">10",NA,NA
+70,"3 Months",NA,NA,NA,NA,NA
+71,"3 Months",NA,NA,NA,NA,NA
+72,"3 Months",NA,NA,NA,NA,NA
+1,"6 Months",NA,NA,NA,NA,NA
+5,"6 Months",NA,"3","10",NA,NA
+6,"6 Months",NA,NA,NA,NA,NA
+7,"6 Months",NA,"4","9",NA,NA
+9,"6 Months",NA,NA,NA,NA,NA
+10,"6 Months",NA,"2.5","10",NA,NA
+11,"6 Months",NA,NA,NA,NA,NA
+12,"6 Months",NA,NA,NA,NA,NA
+13,"6 Months",NA,NA,NA,NA,NA
+16,"6 Months",NA,NA,NA,NA,NA
+18,"6 Months",NA,"3","9",NA,NA
+20,"6 Months",NA,NA,NA,NA,NA
+21,"6 Months",NA,NA,NA,NA,NA
+22,"6 Months",NA,NA,NA,NA,NA
+23,"6 Months",NA,"3","6",NA,NA
+24,"6 Months",NA,"3","7.5",NA,NA
+25,"6 Months",NA,"2","5",NA,NA
+26,"6 Months",NA,"2.5",NA,NA,NA
+27,"6 Months",NA,"3.0","9.5",NA,NA
+28,"6 Months",NA,"2.5","9.5",NA,NA
+30,"6 Months",NA,"3.0","8",NA,NA
+31,"6 Months",NA,"3","9",NA,NA
+32,"6 Months",NA,NA,NA,NA,NA
+33,"6 Months",NA,NA,NA,NA,NA
+35,"6 Months",NA,NA,NA,NA,NA
+36,"6 Months",NA,NA,NA,NA,NA
+37,"6 Months",NA,"2.5","9.5",NA,NA
+38,"6 Months",NA,"2.5-3","9.5",NA,NA
+40,"6 Months",NA,"3.0","9",NA,NA
+42,"6 Months",NA,NA,NA,NA,NA
+43,"6 Months",NA,"2.5","9.5",NA,NA
+44,"6 Months",NA,NA,NA,NA,NA
+45,"6 Months",NA,"3","9.5",NA,NA
+46,"6 Months",NA,NA,NA,NA,NA
+47,"6 Months",NA,NA,NA,NA,NA
+48,"6 Months",NA,"3.0","9",NA,NA
+49,"6 Months",NA,NA,NA,NA,NA
+50,"6 Months",NA,NA,NA,NA,NA
+51,"6 Months",NA,"2.5","7",NA,NA
+52,"6 Months",NA,NA,NA,NA,NA
+53,"6 Months",NA,NA,NA,NA,NA
+54,"6 Months",NA,"3.0","8",NA,NA
+55,"6 Months",NA,"1.5","8",NA,NA
+56,"6 Months",NA,"3.5","10",NA,NA
+58,"6 Months",NA,NA,"8.5",NA,NA
+59,"6 Months",NA,NA,">10",NA,NA
+60,"6 Months",NA,NA,NA,NA,NA
+61,"6 Months",NA,"3.5","9.5",NA,NA
+62,"6 Months",NA,NA,NA,NA,NA
+63,"6 Months",NA,NA,NA,NA,NA
+64,"6 Months",NA,NA,NA,NA,NA
+66,"6 Months",NA,"2.5","9.5",NA,NA
+68,"6 Months",NA,NA,NA,NA,NA
+69,"6 Months",NA,NA,NA,NA,NA
+70,"6 Months",NA,NA,NA,NA,NA
+71,"6 Months",NA,NA,"0 cm - total obliteration of vagina",NA,NA
+1,"12 Months",NA,"2.5","8",NA,NA
+5,"12 Months",NA,"3.0","9.5",NA,NA
+6,"12 Months",NA,"3","10",NA,NA
+7,"12 Months",NA,"3.0",NA,NA,NA
+9,"12 Months",NA,NA,NA,NA,NA
+11,"12 Months",NA,NA,NA,NA,NA
+12,"12 Months",NA,"3","10",NA,NA
+13,"12 Months",NA,NA,NA,NA,NA
+16,"12 Months",NA,NA,NA,NA,NA
+18,"12 Months",NA,"2.5","8.5",NA,NA
+20,"12 Months",NA,"3.5","10",NA,NA
+21,"12 Months",NA,NA,NA,NA,NA
+23,"12 Months",NA,"3","7",NA,NA
+24,"12 Months",NA,"3","10",NA,NA
+26,"12 Months",NA,NA,"8",NA,NA
+27,"12 Months",NA,"3.0","9.5",NA,NA
+28,"12 Months",NA,"2","9",NA,NA
+30,"12 Months",NA,NA,NA,NA,NA
+31,"12 Months",NA,NA,NA,NA,NA
+32,"12 Months",NA,NA,NA,NA,NA
+33,"12 Months",NA,NA,NA,NA,NA
+35,"12 Months",NA,"3.0","11",NA,NA
+36,"12 Months",NA,"3.0","10.5",NA,NA
+37,"12 Months",NA,"2.5","9",NA,NA
+38,"12 Months",NA,"2.5","8.5",NA,NA
+39,"12 Months",NA,NA,NA,NA,NA
+40,"12 Months",NA,"3","8",NA,NA
+42,"12 Months",NA,NA,NA,NA,NA
+43,"12 Months",NA,NA,NA,NA,NA
+44,"12 Months",NA,NA,"9",NA,NA
+45,"12 Months",NA,NA,NA,NA,NA
+46,"12 Months",NA,NA,NA,NA,NA
+48,"12 Months",NA,NA,NA,NA,NA
+49,"12 Months",NA,NA,NA,NA,NA
+51,"12 Months",NA,"2.5","6.5",NA,NA
+52,"12 Months",NA,"2.5","9",NA,NA
+53,"12 Months",NA,NA,NA,NA,NA
+54,"12 Months",NA,"3","8",NA,NA
+55,"12 Months",NA,"2.5","8.5",NA,NA
+56,"12 Months",NA,"3.0","8.5",NA,NA
+58,"12 Months",NA,"3","9.5",NA,NA
+59,"12 Months",NA,"3","10",NA,NA
+62,"12 Months",NA,NA,NA,NA,NA
+65,"12 Months",NA,NA,NA,NA,NA
+66,"12 Months",NA,NA,NA,NA,NA
+68,"12 Months",NA,NA,NA,NA,NA
+69,"12 Months",NA,NA,NA,NA,NA
+70,"12 Months",NA,NA,NA,NA,NA
+71,"12 Months",NA,NA,NA,NA,NA
+72,"12 Months",NA,"3.0","10",NA,NA
+1,"18 Months",NA,NA,NA,NA,NA
+5,"18 Months",NA,"3","6.5",NA,NA
+6,"18 Months",NA,"3.0","8.5",NA,NA
+7,"18 Months",NA,"3.0","8.0",NA,NA
+9,"18 Months",NA,NA,NA,NA,NA
+11,"18 Months",NA,NA,NA,NA,NA
+12,"18 Months",NA,NA,NA,NA,NA
+13,"18 Months",NA,NA,NA,NA,NA
+18,"18 Months",NA,NA,"8",NA,NA
+20,"18 Months",NA,NA,NA,NA,NA
+24,"18 Months",NA,NA,NA,NA,NA
+25,"18 Months",NA,NA,NA,NA,NA
+26,"18 Months",NA,"2","9.5",NA,NA
+27,"18 Months",NA,NA,NA,NA,NA
+28,"18 Months",NA,NA,NA,NA,NA
+30,"18 Months",NA,"3.0","7",NA,NA
+32,"18 Months",NA,NA,NA,NA,NA
+35,"18 Months",NA,"3.0","10",NA,NA
+36,"18 Months",NA,"2.5","10",NA,NA
+37,"18 Months",NA,"2.5","9.5",NA,NA
+38,"18 Months",NA,"3.0","8.5",NA,NA
+40,"18 Months",NA,"3","9",NA,NA
+42,"18 Months",NA,NA,NA,NA,NA
+43,"18 Months",NA,NA,NA,NA,NA
+45,"18 Months",NA,NA,NA,NA,NA
+46,"18 Months",NA,NA,NA,NA,NA
+48,"18 Months",NA,"3",">10",NA,NA
+49,"18 Months",NA,NA,NA,NA,NA
+51,"18 Months",NA,"2.5","8.5",NA,NA
+52,"18 Months",NA,"2.5","9",NA,NA
+53,"18 Months",NA,NA,NA,NA,NA
+54,"18 Months",NA,NA,NA,NA,NA
+55,"18 Months",NA,NA,NA,NA,NA
+59,"18 Months",NA,NA,NA,NA,NA
+61,"18 Months",NA,"3.5","8",NA,NA
+62,"18 Months",NA,"3","10",NA,NA
+63,"18 Months",NA,NA,NA,NA,NA
+66,"18 Months",NA,"2.5","8",NA,NA
+68,"18 Months",NA,NA,NA,NA,NA
+1,"24 Months",NA,NA,NA,NA,NA
+5,"24 Months",NA,"2.5","9",NA,NA
+6,"24 Months",NA,"3.0","8.5",NA,NA
+7,"24 Months",NA,"3.5","8",NA,NA
+9,"24 Months",NA,NA,NA,NA,NA
+12,"24 Months",NA,NA,NA,NA,NA
+13,"24 Months",NA,NA,NA,NA,NA
+20,"24 Months",NA,NA,NA,NA,NA
+26,"24 Months",NA,"unable to measure, pt uncomfortable","10",NA,NA
+27,"24 Months",NA,NA,NA,NA,NA
+28,"24 Months",NA,NA,NA,NA,NA
+30,"24 Months",NA,NA,NA,NA,NA
+32,"24 Months",NA,NA,NA,NA,NA
+35,"24 Months",NA,NA,"10",NA,NA
+36,"24 Months",NA,"1.5-2","10",NA,NA
+37,"24 Months",NA,NA,NA,NA,NA
+38,"24 Months",NA,NA,NA,NA,NA
+42,"24 Months",NA,NA,NA,NA,NA
+45,"24 Months",NA,NA,NA,NA,NA
+48,"24 Months",NA,NA,NA,NA,NA
+52,"24 Months",NA,NA,NA,NA,NA
+53,"24 Months",NA,NA,NA,NA,NA
+54,"24 Months",NA,NA,NA,NA,NA
+55,"24 Months",NA,"2","10",NA,NA
+56,"24 Months",NA,NA,NA,NA,NA
+59,"24 Months",NA,NA,NA,NA,NA
+62,"24 Months",NA,">3",">10",NA,NA
+63,"24 Months",NA,NA,NA,NA,NA
+72,"24 Months",NA,NA,NA,NA,NA

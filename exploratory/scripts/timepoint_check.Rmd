@@ -1,0 +1,136 @@
+---
+title: "Untitled"
+author: "Caroline Wheeler"
+date: "2023-10-05"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+
+library(tidyverse)
+```
+
+```{r}
+temp <- list.files(path = "/Volumes/spakowicz/Georgia/data/raw/redcap/2023-10-05", pattern="\\.csv$", full.names = T)
+myfiles = lapply(temp, read.csv)
+```
+
+```{r} 
+mo12 <- myfiles[[1]] %>% 
+  select(record_id) %>%
+  mutate(month12 = 1)
+mo18 <- myfiles[[2]] %>% 
+  select(record_id) %>%
+  mutate(month18 = 1)
+mo1 <- myfiles[[3]]%>% 
+  select(record_id) %>%
+  mutate(month1 = 1)
+mo24 <- myfiles[[4]]%>% 
+  select(record_id) %>%
+  mutate(month24 = 1)
+mo3 <- myfiles[[5]]%>% 
+  select(record_id) %>%
+  mutate(month3 = 1)
+mo6 <- myfiles[[6]]%>% 
+  select(record_id) %>%
+  mutate(month6 = 1)
+BL <- myfiles[[7]]%>% 
+  select(record_id) %>%
+  mutate(BL = 1)
+
+dfs <- list(BL, mo1, mo3, mo6, mo12, mo18, mo24)
+timepoints<- dfs %>% 
+  reduce(full_join) %>%
+  mutate_if(is.numeric, ~replace(., is.na(.), 0))
+```
+
+save dataframe with timepoints
+```{r}
+write.csv(timepoints, "../data/timepoint_presence.csv")
+colSums(timepoints)
+```
+
+De-identify and save new CSVs for Naa
+```{r}
+mo12 <- myfiles[[1]] %>%
+  select(-"provider_completing_pelvic_exam")
+
+mo18 <- myfiles[[2]] %>%
+  select(-"provider_completing_pelvic_exam")
+
+mo1 <- myfiles[[3]] %>%
+  select(-"provider_completing_pelvic_exam")
+
+mo24 <- myfiles[[4]] %>%
+  select(-"provider_completing_pelvic_exam")
+
+mo3 <- myfiles[[5]] %>%
+  select(-"provider_completing_pelvic_exam")
+
+mo6 <- myfiles[[6]] %>%
+  select(-"provider_completing_pelvic_exam")
+
+BL <- myfiles[[7]] %>%
+  select(-"provider_completing_pelvic_exam")
+```
+
+```{r}
+write.csv(BL, "/Volumes/spakowicz/Georgia/data/raw/redcap/2023-10-05/baseline.csv")
+write.csv(mo1, "/Volumes/spakowicz/Georgia/data/raw/redcap/2023-10-05/month1.csv")
+write.csv(mo3, "/Volumes/spakowicz/Georgia/data/raw/redcap/2023-10-05/month3.csv")
+write.csv(mo6, "/Volumes/spakowicz/Georgia/data/raw/redcap/2023-10-05/month6.csv")
+write.csv(mo12, "/Volumes/spakowicz/Georgia/data/raw/redcap/2023-10-05/month12.csv")
+write.csv(mo18, "/Volumes/spakowicz/Georgia/data/raw/redcap/2023-10-05/month18.csv")
+write.csv(mo24, "/Volumes/spakowicz/Georgia/data/raw/redcap/2023-10-05/month24.csv")
+```
+
+
+```{r}
+mo12 <- myfiles[[1]] %>% 
+  mutate(month = 12)
+mo18 <- myfiles[[2]] %>% 
+  mutate(month = 18)
+mo1 <- myfiles[[3]]%>% 
+  mutate(month = 1)
+mo24 <- myfiles[[4]]%>% 
+  mutate(month = 24)
+mo3 <- myfiles[[5]]%>% 
+  mutate(month = 3)
+mo6 <- myfiles[[6]]%>% 
+  mutate(month = 6)
+BL <- myfiles[[7]]%>% 
+  mutate(month = 0)
+
+rc.all <- rbind(BL, mo1, mo3, mo6, mo12, mo18, mo24)
+
+fsfi <- rc.all %>%
+  filter(female_sexual_function_index_fsfi_complete == 2) %>%
+  mutate(measure = "fsfi")
+
+fsds <- rc.all %>%
+  filter(the_female_sexual_distress_scale_complete == 2) %>%
+  mutate(measure = "fsds")
+
+gyn <- rc.all %>%
+  filter(gynecological_evaluation_complete == 2) %>%
+  mutate(measure = "gyn exam")
+
+lab <- rc.all %>%
+  filter(lab_data_collection_complete == 2) %>%
+  mutate(measure = "lab")
+
+rc.all <- rbind(fsfi, fsds, gyn, lab)
+```
+
+plots
+```{r}
+rc.all %>%
+  ggplot() +
+  geom_line(aes(x = month, y = record_id, group = record_id), size=1, color = "azure2") +
+  geom_point(aes(x = month, y = record_id, col = measure), position=position_jitter(h=0.15,w=0.15)) +
+  theme_bw()
+```
+
+
+

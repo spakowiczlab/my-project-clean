@@ -1,0 +1,63 @@
+---
+title: "check processing"
+author: "Caroline Wheeler"
+date: "4/15/2024"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+check samples at each step 
+```{r}
+# batch 1
+# og set n=62
+# path for batch 1 - 1-8:32-62
+fastq.dir.b1.1 <- file.path("/fs", "ess", "PDE0023", "georgia", "batch1", "Samples1_8_and_32_62", "fastq")
+# path for batch 1 - 9-31
+fastq.dir.b1.2 <- file.path("/fs", "ess", "PDE0023", "georgia", "batch1", "Samples_9_31", "fastq")
+
+b1.1.files <- list.files(fastq.dir.b1.1, pattern = "DSpak")
+b1.2.files <- list.files(fastq.dir.b1.2, pattern = "DSpak")
+all.files <- c(b1.1.files, b1.2.files)
+
+# batch 2 
+# original set n=176
+# fastq.dir <- file.path("/fs", "ess", "PDE0023", "georgia", "fastqs")
+# all.files <- list.files(fastq.dir, pattern = "DSpak")
+
+snames <- gsub("_R.*$", "", all.files)
+samples <- unique(snames)
+
+# post STAR n=62
+star.dir <- file.path("/fs", "scratch", "PDE0023", "georgia", "batch1", "unmapped-fastqs")
+# post STAR n=175
+# star.dir <- file.path("/fs", "scratch", "PDE0023", "georgia", "batch2", "unmapped-fastqs")
+star.files <- list.files(star.dir, pattern = "DSpak")
+star.names <- substr(star.files, 0, nchar(star.files)-8)
+star.samples <- unique(star.names)
+
+# post krakenunq + bracken n=165
+krak.dir <- file.path("/fs", "scratch", "PDE0023", "georgia", "bracken-out")
+krak.files <- list.files(krak.dir, pattern = "DSpak")
+krak.samples <- substr(krak.files, 0, nchar(krak.files)-4)
+```
+
+```{r}
+setdiff(samples, star.samples)
+which(samples == "DSpakowicz007_131_292_231215_S62")
+```
+
+```{r}
+redo <- setdiff(star.samples, krak.samples)
+redo
+```
+
+```{r}
+which(star.samples == "DSpakowicz007_176_297_S38")
+
+index <- list()
+lapply(redo, function(x) which(star.samples == x)-1)
+```
+

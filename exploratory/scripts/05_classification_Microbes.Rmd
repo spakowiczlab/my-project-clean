@@ -1,0 +1,345 @@
+---
+title: "05_classification_Microbes"
+author: "Yogita Mehra"
+date: "2025-08-25"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+
+library(dplyr)
+library(tidyr)
+library(forcats)
+library(stringr)
+library(ggplot2)
+library(scales)
+library(RColorBrewer)
+library(MetBrewer)
+library(grid)   # for unit()
+```
+
+
+##Read data
+
+```{r}
+micro <- readRDS("../data/microbiota_counts_2025.Rdata")
+```
+
+
+```{r}
+metaT_micro <-
+  micro %>%
+  filter(
+    grepl("d__Bacteria", domain) |
+      grepl("k__Fungi", kingdom) |
+      grepl("d__Viruses", domain)
+  )
+
+metaT_human <-
+  micro %>%
+  filter(grepl("s__Homo_sapiens", species)) %>%
+  group_by(sample) %>%
+  summarize(human_total = sum(counts, na.rm = TRUE),
+            .groups = "drop") %>%
+  ungroup()
+
+
+metaT_other <-
+  micro %>%
+  filter(
+    !grepl("d__Bacteria", domain) &
+      !grepl("k__Fungi", kingdom) &
+      !grepl("s__Homo_sapiens", species) &
+      !grepl("d__Viruses", domain)
+  ) %>%
+  group_by(sample) %>%
+  summarize(other_total = sum(counts, na.rm = TRUE),
+            .groups = "drop") %>%
+  ungroup()
+
+metaT_samples <-
+  metaT_micro %>%
+  group_by(sample) %>%
+  summarize(microbe_total = sum(counts, na.rm = TRUE),
+            .groups = "drop") %>%
+  ungroup() %>%
+  left_join(metaT_human, by = "sample") %>%
+  left_join(metaT_other, by = "sample") %>%
+  mutate(
+    total_sum = rowSums(across(
+      c(microbe_total, human_total, other_total), ~ replace_na(., 0)
+    )),
+    microbe_prop = microbe_total / total_sum,
+    human_prop = human_total / total_sum,
+    other_prop = other_total / total_sum
+  )
+
+```
+
+
+##Stacked bar Plot
+
+```{r}
+plot_sample_long <-
+  metaT_samples %>%
+  select(sample, microbe_prop, human_prop, other_prop, total_sum) %>%
+  pivot_longer(
+    cols = c(microbe_prop, human_prop, other_prop),
+    names_to = "category",
+    values_to = "proportion"
+  ) %>%
+  mutate(
+    category = recode(
+      category,
+      "microbe_prop" = "microbe",
+      "human_prop" = "human",
+      "other_prop" = "other"
+    ),
+    category = fct_relevel(category, "other", "human", "microbe")
+  ) %>%
+  group_by(sample) %>%
+  mutate(microbe_prop_for_ordering = proportion[category == "microbe"]) %>%
+  ungroup() %>%
+  mutate(sample = fct_reorder(sample, microbe_prop_for_ordering, .desc = TRUE))
+
+
+cat_cols <- c(
+  "microbe" = "dodgerblue4",
+  # soft sky blue
+  "human"   = "palevioletred3",
+  # soft coral rose
+  "other"   = "wheat"
+)    # light sand
+
+
+stacked_class <- ggplot(plot_sample_long, aes(
+  x = proportion, y = sample, fill = category)) +
+  geom_col(width = 1, colour = NA) +
+  scale_fill_manual(
+    values = cat_cols,
+    breaks = c("other", "human", "microbe"),
+    name = "Classification"
+  ) +
+  scale_x_continuous(
+    labels = scales::percent,
+    breaks = seq(0, 1, 0.25),
+    expand = c(0, 0)
+  ) +
+  scale_y_discrete(expand = c(0, 0),
+                   breaks = levels(plot_sample_long$sample)) +
+  scale_fill_manual(
+    values = cat_cols,
+    breaks = c("other", "human", "microbe"),
+    name = "Classification"
+  ) +
+  labs(x = "Percentage", y = "Sample") +
+  theme_minimal(base_size = 12) +
+  theme(
+    legend.position = "right",
+    legend.title = element_text(size = 10, face = "bold"),
+    legend.text   = element_text(size = 10),
+    axis.text.y = element_blank(),
+    axis.text.x = element_text(size = 10, color = "black"),
+    axis.ticks.y = element_line(color = "black"),
+    axis.ticks.length.y = unit(2, "pt"),
+    axis.title.x  = element_text(size = 10),
+    axis.title.y  = element_text(size = 10),
+    panel.grid = element_blank()
+  )
+
+print(stacked_class)
+
+##for poster
+
+# ggsave(
+#   "../figures/poster/Microbiome_YM_WHS_2025/metaTmicro-sample_Classofocation_stacked-bar.png",
+#   height = 2.5,
+#   width = 5.5,
+#   dpi = 600
+# )
+
+##For manuscript
+
+ggsave(
+  "../figures/manuscript/metaT_micro-sample_Classification_stacked-bar.png",
+  height = 1.5,
+  width = 3.5,
+  dpi = 600
+)
+
+```
+
+
+##Classification of microbes
+# keep ONLY microbes: Bacteria, Archaea, Viruses, and Fungi
+
+```{r}
+metaT_phylum <- micro %>%
+  filter(
+    str_detect(domain, regex(
+      "^d__Bacteria$|^Bacteria$", ignore_case = TRUE
+    )) |
+      str_detect(domain, regex("^d__Archaea$|^Archaea$", ignore_case = TRUE))  |
+      str_detect(domain, regex("^d__Viruses$|^Viruses?$", ignore_case = TRUE))  |
+      str_detect(kingdom, regex("^k__Fungi$|^Fungi$", ignore_case = TRUE))
+  ) %>%
+  group_by(sample, domain, kingdom, phylum) %>%
+  summarise(phylum_total = sum(counts, na.rm = TRUE),
+            .groups = "drop") %>%
+  mutate(
+    # label helpers
+    is_fungi = str_detect(kingdom, regex("^k__Fungi$|^Fungi$", ignore_case = TRUE)),
+    is_virus = str_detect(domain, regex("^d__Viruses$|^Viruses?$", ignore_case = TRUE)),
+    # clean phylum name
+    phyla = phylum %>%
+      tidyr::replace_na("Unassigned") %>% str_replace("^p__", "")) %>% 
+    # append suffixes
+  #   phyla = if_else(is_fungi, paste0(phyla, "-Fungi"), phyla),
+  #   phyla = if_else(is_virus, paste0(phyla, "-Virus"), phyla)
+  # ) %>%
+  # drop unclassified/unknown phyla
+  filter(!str_detect(
+    phyla,
+    regex("unclassified|uncultured|unknown|Unassigned", ignore_case = TRUE)
+  )) %>%
+  select(sample, phylum = phyla, phylum_total)
+
+plot_microbe_long <- metaT_phylum %>%
+  group_by(sample) %>%
+  mutate(
+    microbe_total = sum(phylum_total, na.rm = TRUE),
+    microbe = if_else(microbe_total > 0, phylum_total / microbe_total, 0)
+  ) %>%
+  ungroup()
+
+```
+
+
+
+##Stacked bar Microbes_Relative abundance_Phlyum
+
+```{r}
+top_n <- 10
+
+## 1) Relative abundance per sample (protect against 0 totals)
+plot_relabund <- plot_microbe_long %>%
+  group_by(sample) %>%
+  mutate(
+    denom = sum(microbe, na.rm = TRUE),
+    rel_abund = if_else(denom > 0, microbe / denom, 0)
+  ) %>%
+  ungroup() %>%
+  select(-denom)
+
+## 2) Most-abundant phylum globally
+phylum_totals <- plot_relabund %>%
+  group_by(phylum) %>%
+  summarise(total = sum(rel_abund, na.rm = TRUE), .groups = "drop") %>%
+  arrange(desc(total))
+
+stopifnot(nrow(phylum_totals) > 0)
+top_phylum <- phylum_totals$phylum[1]
+
+## 3) Limit to top_n; collapse others to "Other"
+top_set <- head(phylum_totals$phylum, top_n)
+
+plot_relabund <- plot_relabund %>%
+  mutate(phylum = if_else(phylum %in% top_set, phylum, "Other"))
+
+## 4) Global phylum order (top first, "Other" last)
+phylum_order <- plot_relabund %>%
+  group_by(phylum) %>%
+  summarise(total = sum(rel_abund, na.rm = TRUE), .groups = "drop") %>%
+  arrange(desc(total)) %>%
+  pull(phylum)
+
+phylum_order <- c(top_phylum, setdiff(phylum_order, c(top_phylum, "Other")), "Other")
+
+## 5) Sample order by proportion of top phylum (ascending)
+sample_order <- plot_relabund %>%
+  group_by(sample) %>%
+  summarise(prop_top = sum(rel_abund[phylum == top_phylum], na.rm = TRUE),
+            .groups = "drop") %>%
+  arrange(prop_top) %>%
+  pull(sample)
+
+## 6) Final data with factors
+plot_df <- plot_relabund %>%
+  mutate(
+    phylum = factor(phylum, levels = phylum_order),
+    sample = factor(sample, levels = sample_order)
+  )
+
+
+# Choose palette
+pal_name <- "Spectral"
+phylum_levels <- levels(plot_df$phylum)
+
+# Build interpolated + reversed palette
+base_cols <- brewer.pal(11, pal_name)   # max 11 anchors
+phylum_colors <- setNames(rev(
+  colorRampPalette(base_cols)(length(phylum_levels))), # reverse here
+                          phylum_levels)
+
+# Plot
+stacked_phylum <- ggplot(plot_df, aes(x = sample, y = rel_abund, fill = phylum)) +
+  geom_col(width = 1, colour = NA) +
+  scale_y_continuous(expand = c(0, 0)) +
+  scale_x_discrete(expand = c(0, 0), breaks = levels(plot_df$sample)) +
+  scale_fill_manual(values = phylum_colors,
+                    name = "Phylum",
+                    drop = FALSE) +
+  labs(x = "Samples", y = "Relative abundance") +   # swapped labels for flipped axes
+  theme_minimal(base_size = 12) +
+  theme(
+    panel.grid.minor   = element_blank(),
+    panel.grid.major.x = element_blank(),
+    axis.ticks.x       = element_line(color = "black"),
+    axis.ticks.length.x = unit(2, "pt"),
+    plot.margin        = margin(4, 8, 4, 4),
+    legend.position = "right",
+    legend.title = element_text(
+      size = 10,
+      face = "bold",
+      color = "black"
+    ),
+    legend.text   = element_text(size = 8, color = "black"),
+    legend.key.width  = unit(0.3, "cm"),
+    legend.key.height = unit(0.2, "cm"),
+    legend.spacing.x  = unit(0.2, "cm"),
+    axis.text.y = element_blank(),
+    axis.text.x = element_text(size = 10, color = "black"),
+    axis.ticks.y = element_line(color = "black"),
+    axis.ticks.length.y = unit(2, "pt"),
+    axis.title.x  = element_text(size = 10, color = "black"),
+    axis.title.y  = element_text(size = 10, color = "black"),
+    panel.grid = element_blank()
+  ) +
+  coord_flip()
+
+
+print(stacked_phylum)
+
+
+##for poster
+# ggsave(
+#   "../figures/poster/Microbiome_YM_WHS_2025/metaT-microbe-phylum_Relative_Abun_stacked-bar.png",
+#   height = 4,
+#   width = 8,
+#   dpi = 600
+# )
+
+
+##for manuscript
+
+ggsave(
+  "../figures/manuscript/metaT-microbe-phylum_Relative_Abun_stacked-bar.png",
+  height = 2,
+  width = 3.8,
+  dpi = 600
+)
+
+```
+
+

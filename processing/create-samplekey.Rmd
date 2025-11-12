@@ -1,0 +1,41 @@
+---
+title: "sample key"
+output: html_document
+date: "2024-11-14"
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+
+library(tidyverse)
+```
+
+get patient info, remove PHI, sample names
+```{r}
+pt <- readxl::read_xlsx("/Volumes/spakowicz/Georgia/OSU-19285-Georgia-patient-data.xlsx", skip = 4) %>%
+  select(`Sample no.`, Timepoint, `Sample Id`)
+
+samps <- read.csv("../data/samplenames.csv")
+```
+
+```{r}
+pt <- pt %>%  
+  rename(ptID = `Sample Id`,
+         subNum = `Sample no.`)
+
+samps <- samps %>%
+  mutate(match = sample) %>%
+  separate(match, c("project", "subNum"), "_") %>%
+  select(-project)
+
+key <- pt %>%
+  full_join(samps) %>%
+  filter(!is.na(sample)) %>%
+  mutate(ptID = ifelse(!is.na(ptID), ptID, 
+                        ifelse(grepl("NC", subNum), "control", "mouse")))
+```
+
+```{r}
+write.csv(key, "../data/derived/2024-11-14_samplekey.csv")
+```
+

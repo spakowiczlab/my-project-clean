@@ -1,0 +1,1247 @@
+---
+title: "08_ANCOM_bc2"
+author: "Yogita Mehra"
+date: "2025-09-09"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+
+
+suppressPackageStartupMessages({
+  library(dplyr)
+  library(tidyr)
+  library(tibble)
+  library(stringr)
+  library(ggplot2)
+  library(ggrepel)
+  library(ANCOMBC)
+  library(ggplot2)
+  library(ggrepel)
+  library(forcats)
+})
+
+#  Optional: force serial backend (prevents hangs on Windows)
+if (requireNamespace("BiocParallel", quietly = TRUE)) {
+  BiocParallel::register(BiocParallel::SerialParam())
+}
+
+# Ensure phyloseq is available
+if (!requireNamespace("phyloseq", quietly = TRUE)) {
+  if (!requireNamespace("BiocManager", quietly = TRUE)) install.packages("BiocManager")
+  BiocManager::install("phyloseq", ask = FALSE, update = FALSE)
+}
+suppressPackageStartupMessages(library(phyloseq))
+
+```
+
+
+
+```{r}
+recov.len   <- readRDS("../../exploratory/data/recov_vaglen_2025.Rdata")
+recov.dia   <- readRDS("../../exploratory/data/recov_diameter_2025.Rdata")  # not required but read if needed
+mic_rel     <- readRDS("../data/microbiota_relabund_2025.rds")              # not used here
+mic_counts  <- readRDS("../data/microbiota_counts_2025.Rdata")
+key         <- read.csv("../../exploratory/data/derived/2024-11-14_samplekey.csv",
+                        stringsAsFactors = FALSE)
+```
+
+
+###genus level
+
+
+```{r}
+
+## ---- helper ----------------------------------------------------
+clean_rank <- function(x) gsub("^[a-z]__|^[a-z]_", "", as.character(x))
+
+## ---- baseline sample set ---------------------------------------
+stopifnot(all(c("sample", "Timepoint") %in% names(key)))
+
+baseline_samples <- key %>%
+  filter(grepl("^baseline$", Timepoint, ignore.case = TRUE)) %>%
+  pull(sample) %>%
+  unique()
+
+if (length(baseline_samples) == 0L) {
+  stop("No baseline samples found in key$Timepoint. Check capitalization/spelling.")
+}
+
+## ---- baseline metadata with catvaglength -----------------------
+## expected columns in recov.len: sample, Timepoint, vag_length_1,
+## stenosis_1, catvaglength
+need_cols_meta <- c("sample", "Timepoint", "vag_length_1",
+                    "stenosis_1", "catvaglength")
+stopifnot(all(need_cols_meta %in% names(recov.len)))
+
+meta_baseline <- recov.len %>%
+  mutate(Timepoint_chr = as.character(Timepoint)) %>%
+  filter(
+    grepl("^baseline$", Timepoint_chr, ignore.case = TRUE) |
+      Timepoint_chr %in% c("0", "0.0", 0)
+  ) %>%
+  transmute(
+    sample       = as.character(sample),
+    recov_len    = suppressWarnings(as.numeric(vag_length_1)),
+    recov_dia    = suppressWarnings(as.numeric(stenosis_1)),
+    catvaglength = factor(catvaglength,
+                          levels = c("same", "increase", "decrease"))
+  ) %>%
+  filter(!is.na(catvaglength)) %>%
+  filter(sample %in% baseline_samples) %>%
+  distinct()
+
+## ---- genus-level count matrix ---------------------------------
+## expected in mic_counts: sample, genus + one of counts/count/genus.counts/est.reads
+need_cols_counts <- c("sample", "genus")
+stopifnot(all(need_cols_counts %in% names(mic_counts)))
+
+count_candidates <- intersect(
+  c("counts", "count", "genus.counts", "est.reads"),
+  names(mic_counts)
+)
+if (length(count_candidates) == 0L) {
+  stop("Couldn't find a counts column in mic_counts.")
+}
+count_col <- count_candidates[[1L]]
+
+wide_df <- mic_counts %>%
+  transmute(
+    sample = as.character(.data[["sample"]]),
+    genus  = clean_rank(.data[["genus"]]),
+    count  = suppressWarnings(as.numeric(.data[[count_col]]))
+  ) %>%
+  filter(sample %in% baseline_samples)
+
+otu_mat <- xtabs(count ~ genus + sample, data = wide_df) |> as.matrix()
+
+## keep only samples that have baseline metadata
+keep_samples <- intersect(colnames(otu_mat), meta_baseline$sample)
+if (length(keep_samples) < 2L) {
+  stop("After baseline+metadata filter, < 2 samples remain.")
+}
+otu_mat <- otu_mat[, keep_samples, drop = FALSE]
+
+## ---- build phyloseq object -------------------------------------
+tax_tab <- data.frame(Genus = rownames(otu_mat),
+                      row.names = rownames(otu_mat))
+tax <- phyloseq::tax_table(as.matrix(tax_tab))
+
+samp <- meta_baseline %>%
+  filter(sample %in% keep_samples) %>%
+  column_to_rownames("sample") %>%
+  phyloseq::sample_data()
+
+## align sample order
+samp <- samp[colnames(otu_mat), , drop = FALSE]
+
+ps <- phyloseq::phyloseq(
+  phyloseq::otu_table(otu_mat, taxa_are_rows = TRUE),
+  tax,
+  samp
+)
+
+## ---- collapse groups: same+increase vs decrease ----------------
+ps_si <- ps
+phyloseq::sample_data(ps_si)$vlen_cat <- factor(
+  ifelse(phyloseq::sample_data(ps_si)$catvaglength %in% c("same", "increase"),
+         "same_increase", "decrease"),
+  levels = c("same_increase", "decrease")   # reference is same_increase
+)
+
+cat("Group sizes (baseline):\n")
+print(table(phyloseq::sample_data(ps_si)$vlen_cat, useNA = "ifany"))
+
+## ---- trimming --------------------------------------------------
+lib_cut_val <- 1000  # drop samples with < 1000 reads
+prv_cut_val <- 0.20  # keep genera present in >= 20% of samples
+
+ps_si <- phyloseq::prune_samples(phyloseq::sample_sums(ps_si) >= lib_cut_val, ps_si)
+prev  <- rowSums(phyloseq::otu_table(ps_si) > 0) / phyloseq::nsamples(ps_si)
+ps_si <- phyloseq::prune_taxa(prev >= prv_cut_val, ps_si)
+ps_si <- phyloseq::prune_taxa(phyloseq::taxa_sums(ps_si) > 0, ps_si)
+ps_si <- phyloseq::prune_samples(phyloseq::sample_sums(ps_si) > 0, ps_si)
+
+## optional: cap to top N genera
+keepN <- 400
+if (phyloseq::ntaxa(ps_si) > keepN) {
+  topN <- names(sort(phyloseq::taxa_sums(ps_si),
+                     decreasing = TRUE))[seq_len(keepN)]
+  ps_si <- phyloseq::prune_taxa(topN, ps_si)
+}
+
+cat("#samples:", phyloseq::nsamples(ps_si),
+    "  #taxa:", phyloseq::ntaxa(ps_si), "\n")
+
+## ---- run ANCOM-BC2 ---------------------------------------------
+res_si  <- NULL
+timing  <- NULL
+err_msg <- NULL
+
+set.seed(123)
+timing <- tryCatch({
+  system.time({
+    res_si <- ANCOMBC::ancombc2(
+      data         = ps_si,
+      tax_level    = "Genus",
+      fix_formula  = "vlen_cat",
+      group        = NULL,       # 2-level contrast → no multi-group path
+      struc_zero   = FALSE,
+      neg_lb       = FALSE,
+      s0_perc      = 0.05,
+      p_adj_method = "BH",
+      n_cl         = 1,          # important on Windows
+      iter_control = list(
+        tol      = 1e-2,
+        max_iter = 12,
+        verbose  = TRUE
+      ),
+      em_control   = list(
+        tol      = 1e-5,
+        max_iter = 30
+      ),
+      verbose      = TRUE
+    )
+  })
+}, error = function(e) {
+  err_msg <<- conditionMessage(e)
+  NULL
+})
+
+if (!is.null(timing)) {
+  cat("ancombc2 elapsed (sec):",
+      round(unname(timing[["elapsed"]]), 2), "\n")
+}
+if (!is.null(err_msg)) {
+  stop(paste0("ANCOM-BC2 failed: ", err_msg))
+}
+
+df_si <- res_si$res
+
+## ---- extract contrast: decrease vs same_increase ---------------
+var     <- "vlen_cat"
+level   <- "decrease"
+lfc_col <- paste0("lfc_", var, level)   # lfc_vlen_catdecrease
+p_col   <- paste0("p_",   var, level)   # p_vlen_catdecrease
+q_col   <- paste0("q_",   var, level)   # q_vlen_catdecrease
+
+stopifnot(all(c(lfc_col, p_col, q_col) %in% names(df_si)))
+
+out_tbl <- df_si %>%
+  transmute(
+    taxon,
+    lfc = .data[[lfc_col]],
+    fc  = 2 ^ lfc,
+    p   = .data[[p_col]],
+    q   = .data[[q_col]],
+    direction = case_when(
+      is.na(lfc) ~ NA_character_,
+      lfc > 0    ~ "↑ in decrease",
+      TRUE       ~ "↓ in decrease"
+    )
+  ) %>%
+  arrange(q, p)
+
+## ---- choose significance metric (q if possible) ----------------
+alpha       <- 0.05
+prefer_adj  <- TRUE
+has_sig_q   <- any(out_tbl$q < alpha, na.rm = TRUE)
+use_q       <- prefer_adj && isTRUE(has_sig_q)
+
+sig_metric   <- if (use_q) "q" else "p"
+sig_col_sym  <- rlang::sym(sig_metric)
+neglog_label <- if (use_q) "-log10(q)" else "-log10(p)"
+
+## ---- save tables (optional) ------------------------------------
+dir.create("../data", showWarnings = FALSE, recursive = TRUE)
+
+sig_q <- out_tbl %>% filter(!is.na(q), q < alpha)
+sig_p <- out_tbl %>% filter(!is.na(p), p < alpha)
+
+saveRDS(out_tbl, "../data/ancombc2_baseline_decrease_vs_sameIncrease_table.rds")
+saveRDS(sig_q,   "../data/ancombc2_baseline_decrease_vs_sameIncrease_sigQ_lt0p05.rds")
+saveRDS(sig_p,   "../data/ancombc2_baseline_decrease_vs_sameIncrease_sigP_lt0p05.rds")
+
+cat("\nFDR q < 0.05 genera:\n")
+print(sig_q, n = Inf)
+if (!isTRUE(has_sig_q)) {
+  cat("\n(No FDR-significant genera; raw p < 0.05 genera shown below)\n")
+}
+cat("\nRaw p < 0.05 genera:\n")
+print(sig_p, n = Inf)
+
+## ---- volcano plot (Genus level, publication-ready) -------------
+thr     <- alpha
+lfc_thr <- 1
+
+plot_df <- out_tbl %>%
+  mutate(
+    val_plot = pmax(!!sig_col_sym, .Machine$double.xmin),        # avoid -Inf
+    sig_bin  = (!!sig_col_sym < thr) & (abs(lfc) > lfc_thr),
+    genus_clean = taxon %>%
+      # remove rank prefixes like g__/D_4__
+      str_replace_all("(?:^|[;|\\|])\\s*(?:[dkpcofgs]__|D_\\d+__)", "") %>%
+      str_replace_all("_", " ") %>%
+      str_trim()
+  )
+
+label_df <- plot_df %>%
+  filter(sig_bin) %>%
+  arrange(val_plot, desc(abs(lfc))) %>%
+  slice_head(n = 25) %>%
+  mutate(
+    genus_clean = genus_clean %>%
+      str_replace("\\bPhytoplasma\\b", "") %>%  # optional tweak
+      str_squish()
+  )
+
+tax_level_lab <- "Genus level"
+
+p_volc <- ggplot(plot_df, aes(x = lfc, y = -log10(val_plot))) +
+  geom_point(
+    aes(color = sig_bin),
+    alpha = 0.85,
+    size  = 1.9,
+    na.rm = TRUE
+  ) +
+  scale_color_manual(
+    values = c(`FALSE` = "grey70", `TRUE` = "red"),
+    guide  = "none"
+  ) +
+  geom_hline(
+    yintercept = -log10(thr),
+    linetype   = 2,
+    linewidth  = 0.4
+  ) +
+  geom_vline(
+    xintercept = 0,
+    linetype   = 3,
+    linewidth  = 0.3
+  ) +
+  ggrepel::geom_text_repel(
+    data          = label_df,
+    aes(label     = genus_clean),
+    size          = 3.0,
+    max.overlaps  = 25,
+    box.padding   = 0.3,
+    point.padding = 0.2,
+    seed          = 123
+  ) +
+  labs(
+    title    = paste0(tax_level_lab, " differential abundance"),
+    subtitle = paste0(
+      "Baseline, decrease vs same+increase vaginal length (ANCOM-BC2, ",
+      sig_metric, "<", alpha, ", |log2FC|>", lfc_thr, ")"
+    ),
+    x        = "Log2 fold change (decrease vs same+increase)",
+    y        = neglog_label
+  ) +
+  theme_classic(base_size = 14) +
+  theme(
+    panel.grid         = element_blank(),
+    axis.ticks         = element_line(linewidth = 0.3),
+    plot.title         = element_text(face = "bold", size = 16),
+    plot.subtitle      = element_text(size = 12),
+    axis.title.x       = element_text(size = 13),
+    axis.title.y       = element_text(size = 13),
+    axis.text.x        = element_text(size = 11, color = "black"),
+    axis.text.y        = element_text(size = 11, color = "black"),
+    plot.title.position = "plot"
+  )
+
+print(p_volc)
+
+
+
+ggsave(
+  "../figures/manuscript/ancombc2_volcanoplot_genus_baseline.tiff",
+  plot        = p_volc,
+  width       = 7,      # inches
+  height      = 4,
+  dpi         = 600,
+  compression = "lzw"
+)
+
+message(
+  "\nDone. Volcano uses ", toupper(sig_metric),
+  ". Taxonomic level: ", tax_level_lab,
+  ". Figure saved to ../figures/manuscript/ancombc2_volcanoplot_genus_baseline.tiff"
+)
+
+```
+
+
+
+
+
+
+###Labelled at family level
+#### p value p<0.05
+
+```{r}
+
+## ---- helper ----------------------------------------------------
+clean_rank <- function(x) gsub("^[a-z]__|^[a-z]_", "", as.character(x))
+
+## ---- baseline sample set ---------------------------------------
+stopifnot(all(c("sample", "Timepoint") %in% names(key)))
+
+baseline_samples <- key %>%
+  filter(grepl("^baseline$", Timepoint, ignore.case = TRUE)) %>%
+  pull(sample) %>%
+  unique()
+
+if (length(baseline_samples) == 0L) {
+  stop("No baseline samples found in key$Timepoint. Check capitalization/spelling.")
+}
+
+## ---- baseline metadata with catvaglength -----------------------
+need_cols_meta <- c("sample", "Timepoint", "vag_length_1",
+                    "stenosis_1", "catvaglength")
+stopifnot(all(need_cols_meta %in% names(recov.len)))
+
+meta_baseline <- recov.len %>%
+  mutate(Timepoint_chr = as.character(Timepoint)) %>%
+  filter(
+    grepl("^baseline$", Timepoint_chr, ignore.case = TRUE) |
+      Timepoint_chr %in% c("0", "0.0", 0)
+  ) %>%
+  transmute(
+    sample       = as.character(sample),
+    recov_len    = suppressWarnings(as.numeric(vag_length_1)),
+    recov_dia    = suppressWarnings(as.numeric(stenosis_1)),
+    catvaglength = factor(catvaglength,
+                          levels = c("same", "increase", "decrease"))
+  ) %>%
+  filter(!is.na(catvaglength),
+         sample %in% baseline_samples) %>%
+  distinct()
+
+## ---- genus-level count matrix ---------------------------------
+## expect mic_counts: sample, genus, family + counts column
+need_cols_counts <- c("sample", "genus", "family")
+stopifnot(all(need_cols_counts %in% names(mic_counts)))
+
+count_candidates <- intersect(
+  c("counts", "count", "genus.counts", "est.reads"),
+  names(mic_counts)
+)
+if (length(count_candidates) == 0L) {
+  stop("Couldn't find a counts column in mic_counts.")
+}
+count_col <- count_candidates[[1L]]
+
+wide_df <- mic_counts %>%
+  transmute(
+    sample = as.character(.data[["sample"]]),
+    genus  = clean_rank(.data[["genus"]]),
+    family = clean_rank(.data[["family"]]),
+    count  = suppressWarnings(as.numeric(.data[[count_col]]))
+  ) %>%
+  filter(sample %in% baseline_samples)
+
+otu_mat <- xtabs(count ~ genus + sample, data = wide_df) |> as.matrix()
+
+## keep only samples that have baseline metadata
+keep_samples <- intersect(colnames(otu_mat), meta_baseline$sample)
+if (length(keep_samples) < 2L) {
+  stop("After baseline+metadata filter, < 2 samples remain.")
+}
+otu_mat <- otu_mat[, keep_samples, drop = FALSE]
+
+## ---- build phyloseq object -------------------------------------
+tax_tab <- data.frame(Genus = rownames(otu_mat),
+                      row.names = rownames(otu_mat))
+tax <- phyloseq::tax_table(as.matrix(tax_tab))
+
+samp <- meta_baseline %>%
+  filter(sample %in% keep_samples) %>%
+  column_to_rownames("sample") %>%
+  phyloseq::sample_data()
+
+## align sample order
+samp <- samp[colnames(otu_mat), , drop = FALSE]
+
+ps <- phyloseq::phyloseq(
+  phyloseq::otu_table(otu_mat, taxa_are_rows = TRUE),
+  tax,
+  samp
+)
+
+## ---- collapse groups: same+increase vs decrease ----------------
+ps_si <- ps
+phyloseq::sample_data(ps_si)$vlen_cat <- factor(
+  ifelse(phyloseq::sample_data(ps_si)$catvaglength %in% c("same", "increase"),
+         "same_increase", "decrease"),
+  levels = c("same_increase", "decrease")   # reference is same_increase
+)
+
+cat("Group sizes (baseline):\n")
+print(table(phyloseq::sample_data(ps_si)$vlen_cat, useNA = "ifany"))
+
+## ---- trimming --------------------------------------------------
+lib_cut_val <- 1000  # drop samples with < 1000 reads
+prv_cut_val <- 0.20  # keep genera present in >= 20% of samples
+
+ps_si <- phyloseq::prune_samples(phyloseq::sample_sums(ps_si) >= lib_cut_val, ps_si)
+prev  <- rowSums(phyloseq::otu_table(ps_si) > 0) / phyloseq::nsamples(ps_si)
+ps_si <- phyloseq::prune_taxa(prev >= prv_cut_val, ps_si)
+ps_si <- phyloseq::prune_taxa(phyloseq::taxa_sums(ps_si) > 0, ps_si)
+ps_si <- phyloseq::prune_samples(phyloseq::sample_sums(ps_si) > 0, ps_si)
+
+## optional: cap to top N genera
+keepN <- 400
+if (phyloseq::ntaxa(ps_si) > keepN) {
+  topN <- names(sort(phyloseq::taxa_sums(ps_si),
+                     decreasing = TRUE))[seq_len(keepN)]
+  ps_si <- phyloseq::prune_taxa(topN, ps_si)
+}
+
+cat("#samples:", phyloseq::nsamples(ps_si),
+    "  #taxa:", phyloseq::ntaxa(ps_si), "\n")
+
+## ---- run ANCOM-BC2 ---------------------------------------------
+res_si  <- NULL
+timing  <- NULL
+err_msg <- NULL
+
+set.seed(123)
+timing <- tryCatch({
+  system.time({
+    res_si <- ANCOMBC::ancombc2(
+      data         = ps_si,
+      tax_level    = "Genus",
+      fix_formula  = "vlen_cat",
+      group        = NULL,       # 2-level contrast → no multi-group path
+      struc_zero   = FALSE,
+      neg_lb       = FALSE,
+      s0_perc      = 0.05,
+      p_adj_method = "BH",
+      n_cl         = 1,          # important on Windows
+      iter_control = list(
+        tol      = 1e-2,
+        max_iter = 12,
+        verbose  = TRUE
+      ),
+      em_control   = list(
+        tol      = 1e-5,
+        max_iter = 30
+      ),
+      verbose      = TRUE
+    )
+  })
+}, error = function(e) {
+  err_msg <<- conditionMessage(e)
+  NULL
+})
+
+if (!is.null(timing)) {
+  cat("ancombc2 elapsed (sec):",
+      round(unname(timing[["elapsed"]]), 2), "\n")
+}
+if (!is.null(err_msg)) {
+  stop(paste0("ANCOM-BC2 failed: ", err_msg))
+}
+
+df_si <- res_si$res
+
+## ---- extract contrast: decrease vs same_increase ---------------
+var     <- "vlen_cat"
+level   <- "decrease"
+lfc_col <- paste0("lfc_", var, level)
+p_col   <- paste0("p_",   var, level)
+q_col   <- paste0("q_",   var, level)
+
+stopifnot(all(c(lfc_col, p_col, q_col) %in% names(df_si)))
+
+out_tbl <- df_si %>%
+  transmute(
+    taxon,
+    lfc = .data[[lfc_col]],
+    fc  = 2 ^ lfc,
+    p   = .data[[p_col]],
+    q   = .data[[q_col]],
+    direction = case_when(
+      is.na(lfc) ~ NA_character_,
+      lfc > 0    ~ "↑ in decrease",
+      TRUE       ~ "↓ in decrease"
+    )
+  ) %>%
+  arrange(q, p)
+
+## ---- map genus -> family for labels ----------------------------
+tax_map <- wide_df %>%
+  transmute(
+    genus_clean  = genus,
+    family_clean = family
+  ) %>%
+  distinct(genus_clean, .keep_all = TRUE)
+
+out_tbl <- out_tbl %>%
+  mutate(genus_clean = clean_rank(taxon)) %>%
+  left_join(tax_map, by = "genus_clean")
+
+## ---- choose significance metric (q if possible) ----------------
+alpha       <- 0.05
+prefer_adj  <- TRUE
+has_sig_q   <- any(out_tbl$q < alpha, na.rm = TRUE)
+use_q       <- prefer_adj && isTRUE(has_sig_q)
+
+sig_metric   <- if (use_q) "q" else "p"
+sig_col_sym  <- rlang::sym(sig_metric)
+neglog_label <- if (use_q) "-log10(q)" else "-log10(p)"
+
+## ---- save tables (optional) ------------------------------------
+dir.create("../data", showWarnings = FALSE, recursive = TRUE)
+
+sig_q <- out_tbl %>% filter(!is.na(q), q < alpha)
+sig_p <- out_tbl %>% filter(!is.na(p), p < alpha)
+
+saveRDS(out_tbl, "../data/ancombc2_baseline_decrease_vs_sameIncrease_table.rds")
+saveRDS(sig_q,   "../data/ancombc2_baseline_decrease_vs_sameIncrease_sigQ_lt0p05.rds")
+saveRDS(sig_p,   "../data/ancombc2_baseline_decrease_vs_sameIncrease_sigP_lt0p05.rds")
+
+cat("\nFDR q < 0.05 genera:\n")
+print(sig_q, n = Inf)
+if (!isTRUE(has_sig_q)) {
+  cat("\n(No FDR-significant genera; raw p < 0.05 genera shown below)\n")
+}
+cat("\nRaw p < 0.05 genera:\n")
+print(sig_p, n = Inf)
+
+## ---- volcano plot (Genus analysis, labels = Family) ------------
+thr     <- alpha
+lfc_thr <- 0  # or remove the LFC part
+
+plot_df <- out_tbl %>%
+  mutate(
+    val_plot = pmax(!!sig_col_sym, .Machine$double.xmin),
+    sig_bin  = (!!sig_col_sym < thr)   # only p threshold
+  )
+
+
+label_df <- plot_df %>%
+  filter(sig_bin) %>%
+  arrange(val_plot, desc(abs(lfc))) %>%
+  slice_head(n = 25) %>%
+  mutate(
+    label_tax = dplyr::case_when(
+      !is.na(family_clean) ~ family_clean,
+      TRUE                 ~ taxon    # fallback if no family
+    )
+  )
+
+tax_level_lab <- "Genus level"
+
+p_volc <- ggplot(plot_df, aes(x = lfc, y = -log10(val_plot))) +
+  geom_point(
+    aes(color = sig_bin),
+    alpha = 0.85,
+    size  = 1.9,
+    na.rm = TRUE
+  ) +
+  scale_color_manual(
+    values = c(`FALSE` = "grey70", `TRUE` = "red"),
+    guide  = "none"
+  ) +
+  geom_hline(
+    yintercept = -log10(thr),
+    linetype   = 2,
+    linewidth  = 0.4
+  ) +
+  geom_vline(
+    xintercept = 0,
+    linetype   = 3,
+    linewidth  = 0.3
+  ) +
+  ggrepel::geom_text_repel(
+    data          = label_df,
+    aes(label     = label_tax),
+    size          = 3.0,
+    max.overlaps  = 25,
+    box.padding   = 0.3,
+    point.padding = 0.2,
+    seed          = 123
+  ) +
+  labs(
+    title    = "",
+    subtitle = paste0(
+      " ",
+      sig_metric, "<", alpha, ", |log2FC|>", lfc_thr, ")"
+    ),
+    x        = "Log2 fold change (decrease vs same+increase)",
+    y        = neglog_label,
+    caption  = ""
+  ) +
+  theme_classic(base_size = 14) +
+  theme(
+    panel.grid         = element_blank(),
+    axis.ticks         = element_line(linewidth = 0.3),
+    plot.title         = element_text(face = "bold", size = 16),
+    plot.subtitle      = element_text(size = 12),
+    axis.title.x       = element_text(size = 13),
+    axis.title.y       = element_text(size = 13),
+    axis.text.x        = element_text(size = 11, color = "black"),
+    axis.text.y        = element_text(size = 11, color = "black"),
+    plot.title.position = "plot",
+    plot.caption       = element_text(size = 10, hjust = 0)
+  )
+
+print(p_volc)
+
+## ---- save figure -----------------------------------------------
+dir.create("../figures/manuscript", showWarnings = FALSE, recursive = TRUE)
+
+ggsave(
+  "../figures/manuscript/ancombc2_volcanoplot_genus_labelsFamily.tiff",
+  plot        = p_volc,
+  width       = 7,      # inches
+  height      = 4,
+  dpi         = 600,
+  compression = "lzw"
+)
+
+message(
+  "\nDone. Volcano uses ", toupper(sig_metric),
+  ". Taxonomic level of analysis: ", tax_level_lab,
+  ". Labels show Family only. Figure saved to ",
+  "../figures/manuscript/ancombc2_volcanoplot_genus_labelsFamily.tiff"
+)
+
+```
+
+
+
+## ANCOM-BC2 at Species / Genus / Family levels
+
+
+
+```{r}
+## helpers 
+clean_rank <- function(x) gsub("^[a-z]__|^[a-z]_", "", as.character(x))
+
+pick_col <- function(df, candidates) {
+  nm <- names(df)
+  idx <- which(tolower(nm) %in% tolower(candidates))
+  if (length(idx) == 0) return(NULL)
+  nm[idx[1]]
+}
+
+## ---- baseline sample set ---------------------------------------
+stopifnot(all(c("sample", "Timepoint") %in% names(key)))
+
+baseline_samples <- key %>%
+  filter(grepl("^baseline$", Timepoint, ignore.case = TRUE)) %>%
+  pull(sample) %>%
+  unique()
+
+if (length(baseline_samples) == 0L) {
+  stop("No baseline samples found in key$Timepoint. Check capitalization/spelling.")
+}
+
+## ---- baseline metadata -----------------------------------------
+need_cols_meta <- c("sample", "Timepoint", "vag_length_1",
+                    "stenosis_1", "catvaglength")
+stopifnot(all(need_cols_meta %in% names(recov.len)))
+
+meta_baseline <- recov.len %>%
+  mutate(Timepoint_chr = as.character(Timepoint)) %>%
+  filter(
+    grepl("^baseline$", Timepoint_chr, ignore.case = TRUE) |
+      Timepoint_chr %in% c("0", "0.0", 0)
+  ) %>%
+  transmute(
+    sample       = as.character(sample),
+    recov_len    = suppressWarnings(as.numeric(vag_length_1)),
+    recov_dia    = suppressWarnings(as.numeric(stenosis_1)),
+    catvaglength = factor(catvaglength,
+                          levels = c("same", "increase", "decrease"))
+  ) %>%
+  filter(!is.na(catvaglength),
+         sample %in% baseline_samples) %>%
+  distinct()
+
+##  identify taxonomy + counts columns
+sample_col  <- pick_col(mic_counts, "sample")
+phylum_col  <- pick_col(mic_counts, "phylum")
+class_col   <- pick_col(mic_counts, "class")
+order_col   <- pick_col(mic_counts, "order")
+family_col  <- pick_col(mic_counts, "family")
+genus_col   <- pick_col(mic_counts, "genus")
+species_col <- pick_col(mic_counts, c("species", "spec", "asv", "otu"))
+count_col   <- pick_col(mic_counts,
+                        c("counts", "count", "asv.counts",
+                          "genus.counts", "est.reads"))
+
+if (is.null(sample_col)) stop("Need a 'sample' column in mic_counts.")
+if (is.null(genus_col))  stop("Need at least a genus column in mic_counts.")
+if (is.null(count_col))  stop("Couldn't find a counts column in mic_counts.")
+
+##  build long table 
+mic_long <- mic_counts %>%
+  transmute(
+    sample = as.character(.data[[sample_col]]),
+    Phylum = if (!is.null(phylum_col))
+      clean_rank(.data[[phylum_col]]) else NA_character_,
+    Class  = if (!is.null(class_col))
+      clean_rank(.data[[class_col]]) else NA_character_,
+    Order  = if (!is.null(order_col))
+      clean_rank(.data[[order_col]]) else NA_character_,
+    Family = if (!is.null(family_col))
+      clean_rank(.data[[family_col]]) else NA_character_,
+    Genus  = clean_rank(.data[[genus_col]]),
+    Species = if (!is.null(species_col))
+      clean_rank(.data[[species_col]]) else NA_character_,
+    count  = suppressWarnings(as.numeric(.data[[count_col]]))
+  ) %>%
+  filter(sample %in% baseline_samples)
+
+# feature ID: species if available, otherwise genus
+mic_long <- mic_long %>%
+  mutate(
+    Feature = dplyr::case_when(
+      !is.na(Species) & Species != "" ~ Species,
+      TRUE                            ~ Genus
+    )
+  )
+
+# counts matrix: Feature x sample
+otu_mat <- xtabs(count ~ Feature + sample, data = mic_long) |> as.matrix()
+
+keep_samples <- intersect(colnames(otu_mat), meta_baseline$sample)
+if (length(keep_samples) < 2L) {
+  stop("After baseline+metadata filter, < 2 samples remain.")
+}
+otu_mat <- otu_mat[, keep_samples, drop = FALSE]
+
+## ---- taxonomy & sample_data ------------------------------------
+tax_tab <- mic_long %>%
+  select(Feature, Phylum, Class, Order, Family, Genus, Species) %>%
+  distinct(Feature, .keep_all = TRUE) %>%
+  column_to_rownames("Feature") %>%
+  as.matrix()
+
+tax <- phyloseq::tax_table(tax_tab)
+
+samp <- meta_baseline %>%
+  filter(sample %in% keep_samples) %>%
+  column_to_rownames("sample") %>%
+  phyloseq::sample_data()
+
+samp <- samp[colnames(otu_mat), , drop = FALSE]
+
+ps <- phyloseq::phyloseq(
+  phyloseq::otu_table(otu_mat, taxa_are_rows = TRUE),
+  tax,
+  samp
+)
+
+## collapse groups: same+increase vs decrease 
+ps_si <- ps
+phyloseq::sample_data(ps_si)$vlen_cat <- factor(
+  ifelse(phyloseq::sample_data(ps_si)$catvaglength %in% c("same", "increase"),
+         "same_increase", "decrease"),
+  levels = c("same_increase", "decrease")   # reference group
+)
+
+cat("Group sizes (baseline):\n")
+print(table(phyloseq::sample_data(ps_si)$vlen_cat, useNA = "ifany"))
+
+## ---- trimming --------------------------------------------------
+lib_cut_val <- 1000
+prv_cut_val <- 0.20
+
+ps_si <- phyloseq::prune_samples(phyloseq::sample_sums(ps_si) >= lib_cut_val, ps_si)
+prev  <- rowSums(phyloseq::otu_table(ps_si) > 0) / phyloseq::nsamples(ps_si)
+ps_si <- phyloseq::prune_taxa(prev >= prv_cut_val, ps_si)
+ps_si <- phyloseq::prune_taxa(phyloseq::taxa_sums(ps_si) > 0, ps_si)
+ps_si <- phyloseq::prune_samples(phyloseq::sample_sums(ps_si) > 0, ps_si)
+
+keepN <- 1000
+if (phyloseq::ntaxa(ps_si) > keepN) {
+  topN <- names(sort(phyloseq::taxa_sums(ps_si),
+                     decreasing = TRUE))[seq_len(keepN)]
+  ps_si <- phyloseq::prune_taxa(topN, ps_si)
+}
+
+cat("#samples:", phyloseq::nsamples(ps_si),
+    "  #taxa:", phyloseq::ntaxa(ps_si), "\n")
+
+
+## ANCOM-BC2 at Species / Genus / Family ONLY
+
+
+tax_levels_requested <- c("Species", "Genus", "Family")
+avail_ranks <- phyloseq::rank_names(ps_si)
+
+message("Ranks present in tax_table: ",
+        ifelse(length(avail_ranks) == 0,
+               "none",
+               paste(avail_ranks, collapse = ", ")))
+
+missing_ranks <- setdiff(tax_levels_requested, avail_ranks)
+if (length(missing_ranks) > 0) {
+  message("Skipping ranks not present in tax_table: ",
+          paste(missing_ranks, collapse = ", "))
+}
+
+tax_levels_to_run <- intersect(tax_levels_requested, avail_ranks)
+if (length(tax_levels_to_run) == 0L) {
+  stop("None of Species/Genus/Family are present in tax_table(). ",
+       "Available ranks: ", paste(avail_ranks, collapse = ", "))
+}
+
+message("Running ANCOM-BC2 at levels: ",
+        paste(tax_levels_to_run, collapse = ", "))
+
+var   <- "vlen_cat"
+level <- "decrease"
+lfc_col_name <- paste0("lfc_", var, level)
+p_col_name   <- paste0("p_",   var, level)
+
+all_res_list <- list()
+
+for (tl in tax_levels_to_run) {
+  message("  → Running at level: ", tl)
+
+  res_tl <- ANCOMBC::ancombc2(
+    data         = ps_si,
+    tax_level    = tl,
+    fix_formula  = "vlen_cat",
+    group        = NULL,
+    struc_zero   = FALSE,
+    neg_lb       = FALSE,
+    p_adj_method = "none",   # we'll handle FDR / p externally
+    n_cl         = 1,
+    verbose      = FALSE
+  )
+
+  df_tl <- res_tl$res
+  stopifnot(all(c("taxon", lfc_col_name, p_col_name) %in% names(df_tl)))
+
+  all_res_list[[tl]] <- df_tl %>%
+    transmute(
+      tax_level = tl,
+      taxon     = taxon,
+      lfc       = .data[[lfc_col_name]],
+      fc        = 2 ^ lfc,
+      p_raw     = .data[[p_col_name]],
+      direction = case_when(
+        is.na(lfc) ~ NA_character_,
+        lfc > 0    ~ "↑ in decrease",
+        TRUE       ~ "↓ in decrease"
+      )
+    )
+}
+
+## ---- combine all levels + compute q_global (for table) ---------
+all_levels_tbl <- bind_rows(all_res_list) %>%
+  filter(!is.na(p_raw)) %>%
+  mutate(
+    q_global    = p.adjust(p_raw, method = "BH"),  # optional; not used in plot
+    taxon_clean = taxon %>%
+      # remove literal prefixes like "Species:", "Genus:", "Family:"
+      str_replace("^\\s*(Species|Genus|Family)[:;]\\s*", "") %>%
+      # remove rank-style prefixes like g__ / D_4__ if present
+      str_replace_all("(?:^|[;|\\|])\\s*(?:[dkpcofgs]__|D_\\d+__)", "") %>%
+      str_replace_all("_", " ") %>%
+      str_trim(),
+    feature_label = paste0(tax_level, ": ", taxon_clean)
+  )
+
+dir.create("../data", showWarnings = FALSE, recursive = TRUE)
+saveRDS(all_levels_tbl,
+        "../data/ancombc2_SpeciesGenusFamily_combined.rds")
+
+cat("\nTop rows of combined Species/Genus/Family results:\n")
+print(dplyr::arrange(all_levels_tbl, p_raw), n = 20)
+```
+
+## Volcano plot using RAW p-values (not q_global)
+## Labels: only significant, label = taxon_clean
+
+```{r}
+
+alpha_p <- 0.05    # p-value threshold
+lfc_thr <- 1       # |log2FC| threshold
+
+plot_df_all <- all_levels_tbl %>%
+  mutate(
+    val_plot = pmax(p_raw, .Machine$double.xmin),
+    sig_bin  = (p_raw < alpha_p) & (abs(lfc) > lfc_thr)
+  )
+
+label_df_all <- plot_df_all %>%
+  filter(sig_bin) %>%
+  arrange(p_raw, desc(abs(lfc))) %>%
+  slice_head(n = 25) %>%      # adjust n for more/less labels
+  mutate(
+    label_text = taxon_clean   # simple taxon name only
+  )
+
+p_volc_all <- ggplot(plot_df_all,
+                     aes(x = lfc, y = -log10(val_plot))) +
+  geom_point(aes(color = tax_level, alpha = sig_bin),
+             size = 1.5, na.rm = TRUE) +
+  scale_alpha_manual(values = c(`FALSE` = 0.35, `TRUE` = 1),
+                     guide = "none") +
+  geom_hline(yintercept = -log10(alpha_p),
+             linetype = 2, linewidth = 0.4) +
+  geom_vline(xintercept = 0,
+             linetype = 3, linewidth = 0.3) +
+  ggrepel::geom_text_repel(
+  data          = label_df_all,
+  aes(label     = label_text),
+  size          = 1,            # adjust label text size here
+  max.overlaps  = 25,
+  box.padding   = 0.3,
+  point.padding = 0.2,
+  seed          = 123,
+  segment.color = NA            # removes connecting lines
+) +
+  labs(
+    title    = "",
+    subtitle = "",
+    x        = "Log2 fold change (decrease vs increase)",
+    y        = "-log10(p-value)",
+    color    = "Taxonomic level"
+  ) +
+  theme_classic(base_size = 12) +
+  theme(
+    panel.grid         = element_blank(),
+    axis.ticks         = element_line(linewidth = 0.3),
+    plot.title         = element_text(face = "bold", size = 10),
+    plot.subtitle      = element_text(size = 8),
+    axis.title.x       = element_text(size = 10),
+    axis.title.y       = element_text(size = 10),
+    axis.text.x        = element_text(size = 10, color = "black"),
+    axis.text.y        = element_text(size = 10, color = "black"),
+    plot.title.position = "plot",
+    legend.position    = "right",           # or "top", "bottom", "none"
+  legend.title        = element_text(size = 6, face = "bold"),  # title text
+  legend.text         = element_text(size = 5, color = "black", face = "bold")
+  )
+
+print(p_volc_all)
+
+
+
+ggsave(
+  "../figures/manuscript/ancombc2_volcano_AllTaxo_rawP.tiff",
+  plot        = p_volc_all,
+  width       = 3.5,
+  height      = 2.5,
+  dpi         = 600
+  )
+
+
+```
+
+
+
+##### Effect sizes
+##the most significant microbes at the species level 
+###table & bar plot 
+
+```{r}
+library(dplyr)
+library(stringr)
+library(forcats)
+library(ggplot2)
+
+## 1. Start from plot_df_all and keep only species-level rows
+species_df <- plot_df_all %>%
+  filter(
+    tax_level == "Species",      # species-level only
+    !is.na(taxon_clean),
+    !is.na(p_raw)
+  ) %>%
+  # drop unclassified / unknown species if present
+  filter(
+    !str_detect(
+      taxon_clean,
+      regex("unclass|unknown|uncultured|unassigned|other", ignore_case = TRUE)
+    )
+  )
+
+## 2. Take the 20 most significant species (smallest raw p-values)
+species_top20 <- species_df %>%
+  arrange(p_raw) %>%
+  slice_head(n = 20) %>%
+  mutate(
+    microbe_label = taxon_clean,
+    direction = if_else(
+      lfc > 0,
+      "Enriched in decrease",
+      "Enriched in same+increase"
+    )
+  )
+
+## (optional) inspect
+species_top20 %>%
+  select(microbe_label, lfc, p_raw, direction) %>%
+  arrange(p_raw) %>%
+  print(n = Inf)
+
+## 3. Publication-ready bar plot of effect sizes
+p_species <- ggplot(
+  species_top20,
+  aes(
+    x    = lfc,
+    y    = fct_reorder(microbe_label, lfc),
+    fill = direction
+  )
+) +
+  geom_col(width = 0.7, color = "black", linewidth = 0.2) +
+  geom_vline(xintercept = 0,
+             linetype = "dashed",
+             color = "gray40",
+             linewidth = 0.4) +
+  scale_fill_manual(
+    values = c(
+      "Enriched in decrease"      = "#D55E00",
+      "Enriched in same+increase" = "#0072B2"
+    )
+  ) +
+  labs(
+    x        = expression(Log[2]~"fold change (decrease vs same+increase)"),
+    y        = "Species",
+    title    = "",
+    subtitle = "",
+    fill     = ""
+  ) +
+  theme_classic(base_size = 12) +
+  theme(
+    axis.title.y    = element_text(size = 8, face = "bold"),
+    axis.title.x    = element_text(size = 8, face = "bold"),
+    axis.text.y     = element_text(size = 4, colour = "black"),
+    axis.text.x     = element_text(size = 4, colour = "black"),
+    plot.title      = element_text(face = "bold", size = 8, hjust = 0.5),
+    plot.subtitle   = element_text(size = 8, hjust = 0.5),
+    legend.position = "",
+    legend.text     = element_text(size = 6),
+    panel.grid.minor = element_blank(),
+    panel.grid.major.y = element_blank(),
+    plot.margin     = margin(10, 15, 10, 10)
+  )
+
+print(p_species)
+
+## 4. Save as high-res TIFF
+ggsave(
+  filename    = "../figures/manuscript/ancombc2_effectsizes_top20_species_barplot.png",
+  plot        = p_species,
+  width       = 3.5,
+  height      = 2.5,
+  dpi         = 600
+)
+
+
+
+```
+
+##family
+
+```{r}
+
+## Build effect_tbl using family_clean only, remove unclassified
+effect_tbl <- out_tbl %>%
+  mutate(
+    microbe_label = family_clean     # just show family_clean
+  ) %>%
+  # drop missing or uninformative family labels
+  filter(
+    !is.na(microbe_label),
+    !str_detect(
+      microbe_label,
+      regex("unclass|unknown|uncultured|unassigned", ignore_case = TRUE)
+    )
+  )
+
+## largest positive 10 and smallest (most negative) 10
+top_pos <- effect_tbl %>%
+  arrange(desc(lfc)) %>%
+  slice_head(n = 10)
+
+top_neg <- effect_tbl %>%
+  arrange(lfc) %>%
+  slice_head(n = 10)
+
+top_effects <- bind_rows(top_neg, top_pos) %>%
+  distinct(microbe_label, .keep_all = TRUE) %>%   # just in case of overlap
+  mutate(
+    direction = if_else(lfc > 0, "Higher in decrease", "Lower in decrease")
+  )
+
+## optional: inspect table
+top_effects %>%
+  select(microbe_label, lfc, fc, p, q, direction) %>%
+  arrange(lfc) %>%
+  print(n = Inf)
+
+## bar plot: y = family_clean, x = log2FC
+p_effect <- ggplot(
+  top_effects,
+  aes(
+    x    = lfc,
+    y    = fct_reorder(microbe_label, lfc),
+    fill = direction
+  )
+) +
+  geom_col(width = 0.7) +
+  geom_vline(xintercept = 0, linetype = 2, linewidth = 0.4) +
+  scale_fill_manual(
+    values = c(
+      "Lower in decrease"  = "steelblue",
+      "Higher in decrease" = "firebrick"
+    )
+  ) +
+  labs(
+    x        = "Log2 fold change (decrease vs same+increase)",
+    y        = "Microbe (family)",
+    title    = "Effect sizes of selected taxa",
+    subtitle = "Top 10 positive and top 10 negative log2 fold changes",
+    fill     = ""
+  ) +
+  theme_classic(base_size = 16) +
+  theme(
+    axis.title.y    = element_text(size = 14),
+    axis.title.x    = element_text(size = 14),
+    axis.text.y     = element_text(size = 10),
+    axis.text.x     = element_text(size = 10),
+    plot.title      = element_text(face = "bold", size = 18),
+    plot.subtitle   = element_text(size = 12),
+    legend.position = "top",
+    legend.text     = element_text(size = 11),
+    plot.margin     = margin(5.5, 14, 5.5, 5.5)
+  )
+
+print(p_effect)
+
+## Save figure in a publication-quality TIFF
+ggsave(
+  filename    = "../figures/manuscript/ancombc2_effectsizes_top20_barplot.tiff",
+  plot        = p_effect,
+  width       = 7,
+  height      = 5,
+  units       = "in",
+  dpi         = 600,
+  compression = "lzw"
+)
+
+
+
+```
+
+
+
+
+
+
+
+
+
+
+
+

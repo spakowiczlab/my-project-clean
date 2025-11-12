@@ -1,0 +1,36 @@
+---
+title: "04_microbiota_clean_processed"
+author: "Yogita Mehra"
+date: "2025-06-07"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+
+library(tidyverse)
+```
+
+
+#Read in data
+```{r}
+# This is a huge file -- keep the path to /fs/ess/
+
+micro <- read.csv("../../exploratory/data/raw/2025-07-23_counts-taxonomy.csv")
+
+```
+
+
+
+```{r}
+micro_filter <- micro %>%
+  filter(!grepl("_C", sample)) %>%  #Removed mouse samples
+  distinct()
+
+```
+
+```{r}
+saveRDS(micro_filter, file = "../data/microbiota_counts_2025.Rdata")
+```
+
+

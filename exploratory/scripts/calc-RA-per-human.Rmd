@@ -1,0 +1,36 @@
+---
+title: "RA per human"
+author: "Caroline Wheeler"
+date: "2/29/2024"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+
+library(tidyverse)
+library(exoticpackage)
+```
+
+read in un-normalized counts w/ human, key, taxonomy 
+```{r}
+k2b.human <- read.delim("/fs/ess/PAS1695/projects/georgia/Lester_georgia-processing/data_0.66/k2b_add_human.txt")
+key <- read.csv("../data/derived/2022-05-25_RNAseq_run1_sample-key.csv")
+krakenmet = read.delim("/fs/ess/PAS1695/exoticpipe/external-data/kraken2-metaphlan-noplants.txt",
+                         header = F, stringsAsFactors = F) %>%
+  dplyr::rename("Taxonomy" = "V1")
+```
+
+```{r}
+ra <- exoticpackage::calculate_abundance_relative_to_human(k2b.human)
+```
+
+```{r}
+ra.tax <- exoticpackage::assign_taxonomy(krakenmet, ra)
+```
+
+save on OSC
+```{r}
+write.csv(ra.tax, file = "/fs/ess/PAS1695/projects/georgia/Lester_georgia-processing/data_0.66/relative-abundance.csv", row.names = F)
+```
+

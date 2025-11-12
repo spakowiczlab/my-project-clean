@@ -1,0 +1,354 @@
+---
+title: "alignment summary"
+author: "Yunzhou Liu"
+date: "6/14/2022"
+output: html_document
+---
+
+```{r}
+library(dplyr)
+library(readr)
+library(tidyr)
+library(tibble)
+library(ggplot2)
+library(readr)
+```
+
+## Collect summary stats
+```{r message=FALSE, warning=FALSE}
+sets_summary <- function(path1){
+  
+  starls.1 <- c(list.files(file.path(path1, 
+                                     "Samples_9_31", 
+                                     "STAR_align_stats"), 
+                           pattern = ".txt", full.names = T),
+                list.files(file.path(path1,"Samples1_8_and_32_62","STAR_align_stats"), 
+                           pattern = ".txt", full.names = T))
+  
+  
+  bracls.1 <- c(list.files(file.path(path1,"Samples_9_31", "bracken-out"), 
+                           pattern = ".txt", full.names = T),
+                list.files(file.path(path1,"Samples1_8_and_32_62","bracken-out"), 
+                           pattern = ".txt", full.names = T))
+  
+  count <-  c(list.files(file.path(path1,"Samples_9_31", "star-out"), full.names = T),
+                list.files(file.path(path1,"Samples1_8_and_32_62","star-out"), full.names = T))
+  
+  gene.count <- lapply(count, function(x) read_table2(x, col_names = FALSE, skip = 4) %>% mutate(sample = x))%>%
+    bind_rows()%>%
+    rename("gene_name" = "X1", "unstranded" = "X2", "forward" = "X3", "reverse" = "X4")%>%
+    mutate(sample = gsub(".*(DS.*).out.tab", "\\1",sample))%>%
+    group_by(sample)%>%
+    summarise(counts = sum(unstranded))
+    
+    
+
+  
+  bracken.out <- lapply(bracls.1, function(x) read.delim(x, stringsAsFactors = FALSE) %>% mutate(sample = x))%>%
+    bind_rows()%>%
+    mutate(sample = gsub(".*(DS.*).txt", "\\1",sample))%>%
+    group_by(sample)%>%
+    summarise(brack.sum = sum(new_est_reads))
+
+  
+  bracken.human.1 <- lapply(bracls.1, function(x) read.delim(x, stringsAsFactors = FALSE) %>% mutate(sample = x))%>%
+    bind_rows()%>%
+    mutate(sample = gsub(".*(DS.*).txt", "\\1",sample))%>%
+    filter(name == "Homo sapiens")
+  
+  
+  paired <- unlist(lapply(starls.1, function(x) readLines(x)[9]))
+  names(paired) <- gsub(".*(DS.*).txt", "\\1", starls.1)
+  single <- unlist(lapply(starls.1, function(x) readLines(x)[11]))
+  names(single) <- gsub(".*(DS.*).txt", "\\1", starls.1)
+  total <- unlist(lapply(starls.1, function(x) readLines(x)[7]))
+  names(total) <- gsub(".*(DS.*).txt", "\\1", starls.1)
+
+  
+  bam1 <- paired %>%
+    as.data.frame()%>%
+    rownames_to_column(var = "sample")%>%
+    rename("paired" = ".")
+  bam2 <- single %>%
+    as.data.frame()%>%
+    rownames_to_column(var = "sample")%>%
+    rename("single" = ".")
+  tot <- total %>%
+    as.data.frame()%>%
+    rownames_to_column(var = "sample") %>%
+    rename("total" = ".")
+
+  
+  star.map.1 <- left_join(bam1,bam2)%>%
+    mutate(paired = as.numeric(gsub(" +.*", "", paired)),
+           single = as.numeric(gsub(" +.*", "", single)),
+           HS.mapped = paired/2+single)%>%
+    left_join(tot)%>%
+    mutate(total = as.numeric(gsub(" +.*", "", total)))
+
+  
+  stat <- star.map.1 %>%
+    left_join(bracken.out)%>%
+    left_join(gene.count)%>%
+    left_join(bracken.human.1)%>%
+    select(sample,total, HS.mapped,new_est_reads, brack.sum, counts)%>%
+    rename("HS.bracken" = "new_est_reads", "HS.STAR" = "HS.mapped")%>%
+    mutate(unclassified.approx = total-brack.sum-HS.STAR,
+           Human = HS.STAR+HS.bracken,
+           Human.other = HS.STAR+HS.bracken-counts,
+           Microbe = brack.sum-HS.bracken,
+           HS.other.percent = Human.other/total,
+           unclass.percent = unclassified.approx/total,
+           microbe.percent = (brack.sum-HS.bracken)/total,
+           HS.gene.percent = counts/total)
+  
+  
+  return(stat)
+    
+}
+
+stat <- sets_summary("/fs/ess/PAS1695/georgia-processing/data_0.66")
+
+saveRDS(stat, file = "../data/derived/mapping-summary_0.66.RData")
+```
+
+## Visualize summary stats
+
+```{r}
+see_summary <- function(stat){
+  
+  legend_level <- c("unclass.percent","HS.other.percent","HS.gene.percent","microbe.percent")
+  
+  levels <- stat %>%
+    arrange(microbe.percent)
+  
+  stat$sample <- factor(stat$sample, c(as.character(levels$sample)))
+  
+  stack.p <- stat %>%
+    select(sample,HS.other.percent,HS.gene.percent,unclass.percent,microbe.percent)%>%
+    gather(-sample, key = type, value = percent)%>%
+    ggplot(aes(x = sample, y = percent,fill = factor(type, levels= legend_level)))+
+    geom_col(alpha = 0.8,width = 0.85, position = "stack")+
+    scale_fill_manual(labels = c("Unclassified","Human other", "Human gene","Microbes"),
+                      values = c("dodgerblue4","palevioletred3","pink", "wheat"))+
+    theme_bw()+
+    theme(axis.text.x=element_blank(),
+          axis.ticks.x=element_blank(),
+          axis.title = element_text(size = 15),
+          legend.title = element_text(size = 15),
+          legend.text = element_text(size = 12),
+          axis.text.y = element_text(size = 12))+
+    labs(x = "Samples",
+         y = "Percentage",
+         fill = "Classification")+
+    scale_x_discrete(expand = expansion(0)) + 
+    scale_y_continuous(expand = expansion(0))
+  
+  stack.g <- stat %>%
+    select(sample,HS.other.percent,HS.gene.percent,unclass.percent,microbe.percent)%>%
+    gather(-sample, key = type, value = percent)%>%
+    ggplot(aes(x = sample, 
+               y = percent, 
+               fill = factor(type, levels = legend_level)))+
+    geom_col(alpha = 0.8, 
+             width = 0.85, 
+             position = "stack")+
+    scale_fill_manual(labels = c("Unclassified","Human other", "Human gene","Microbes"),
+                      values = c("wheat","palevioletred3","pink", "dodgerblue4"))+
+    theme_bw()+
+    theme(axis.text.x=element_blank(),
+        axis.ticks.x=element_blank())+
+    labs(x = "Samples",
+         y = "Percentage",
+         fill = "Classification")+
+    scale_x_discrete(expand = expansion(0)) + 
+    scale_y_continuous(expand = expansion(0))
+  
+  # scatter <- stat %>%
+  #   select(sample,counts,Microbe)%>%
+  #   ggplot(aes(x=counts,y=Microbe))+
+  #   geom_point()+
+  #   geom_vline(xintercept = mean(stat$counts))+
+  #   geom_hline(yintercept = mean(stat$Microbe))+
+  #   scale_x_continuous(trans='log10') +
+  #   scale_y_continuous(trans='log10')
+  # 
+  # his <- stat %>%
+  #   mutate(Human = HS.bracken+HS.STAR,
+  #          Microbe = brack.sum-HS.bracken)%>%
+  #   select(sample,unclassified.approx)%>%
+  #   # gather(-sample, key = type, value = reads)%>%
+  #   ggplot(aes(x = unclassified.approx))+
+  #   geom_histogram(aes(y=..density..),bins = 30, alpha = 0.5)+
+  #   geom_density(alpha = 0.3)
+  
+  violin <- stat %>%
+    select(sample,microbe.percent,HS.gene.percent) %>%
+    rename("Human Gene"="HS.gene.percent","Microbe" = "microbe.percent")%>%
+    gather(-sample, key = type, value = percent) %>%
+    ggplot(aes(x = type, y = percent, fill = type))+
+    geom_violin(size = 0.1)+
+    geom_boxplot(width=0.05, 
+                 fill="lavenderblush", 
+                 outlier.shape = NA, 
+                 size = 0.1)+
+    geom_jitter(size=0.05, 
+                position = position_jitter(0.2))+
+    scale_fill_manual(labels = c("Human", "Microbes"),
+                      values = c("lightskyblue2","lightcoral"))+
+    labs(title = "",
+         x = "",
+         y = "Percentage",
+         fill = "Classification")+
+    theme_bw()+
+    theme(axis.ticks.x=element_blank(),
+        axis.title = element_text(size = 8),
+        axis.text.y = element_text(size = 6),
+        legend.position="none")+
+    scale_x_discrete(expand = expansion(0)) + 
+    scale_y_continuous(expand = expansion(0))
+    
+  
+  
+  output <- list(stack.p,stack.g, violin)
+  names(output) <- c("stack.p","stack.g","violin")
+  return(output)
+}
+
+```
+
+
+```{r warning=FALSE, message=FALSE}
+run <- function(path,filter.score){
+  g.stats <- sets_summary(path)
+  plots <- see_summary(g.stats)
+  
+  ggsave(paste0("../figures/poster/stack_alignment(",filter.score,").png"),plots[[1]], height = 5, width = 8.5)
+  ggsave(paste0("../figures/grant/stack_alignment(",filter.score,").png"),plots[[2]], height = 3, width = 3)
+  # ggsave(paste0("~/georgia/figures/scatter_microHS(",filter.score,").png"),plots[[2]])
+  # ggsave(paste0("~/georgia/figures/histogram_unclassified(",filter.score,").png"),plots[[3]])
+  ggsave(paste0("../figures/grant/violin_microHS(",filter.score,").png"),plots[[3]], height = 2, width = 2)
+}
+
+run("/fs/ess/PAS1695/georgia-processing/data_0.66", 0.66)
+
+```
+
+#STAR sensitivity test
+This section was moved to `star-sensitivity-test.Rmd`
+```{r}
+# sensitivity <- function(path){
+#   
+#   ls <- list.files(path, pattern = "data", full.names = T)
+#   temp <- lapply(ls, function(x) sets_summary(x) %>% mutate(filter.score = x))
+#   
+#   out<- temp %>%
+#     bind_rows()%>%
+#     select(Human, Microbe, unclassified.approx,filter.score, counts)%>%
+#     mutate(counts = as.numeric(counts))%>%
+#     group_by(filter.score)%>%
+#     summarise(HS.sum = sum(Human.other),
+#            Microbe.sum = sum(Microbe),
+#            unclass.sum = sum(unclassified.approx),
+#            count.sum = sum(counts))%>%
+#     mutate(filter.score = gsub(".*_","",filter.score))%>%
+#     gather(-filter.score, key = type, value = reads)
+#   
+#   plot <- ggplot(out, aes(x = filter.score, y = reads, group = type, color = type))+
+#     geom_line()+
+#     geom_point()
+#   
+#   x <- list(out, plot)
+#   names(x) <- c("out", "plot")
+#   return(x)
+# }
+# 
+# sen <-sensitivity("/fs/ess/PAS1695/georgia-processing")
+```
+
+
+## stacked bar microbe
+This section was moved to `microbe-summary.Rmd` 
+```{r}
+# georgia.taxo <- read.csv("/fs/ess/PAS1695/georgia-processing/data_0.66/georg_taxo.csv", stringsAsFactors = F)
+# micro_stack <- function(georgia.taxo){
+#   
+#  georg.rm.HS <- georgia.taxo %>%
+#   filter(!species == "s__Homo sapiens")%>%
+#   select(sample, phylum, exo.ra)
+# 
+# top_phylum <- georg.rm.HS %>%
+#   group_by(phylum)%>%
+#   summarise(sum.ra = sum(exo.ra))%>%
+#   slice_max(order_by = sum.ra, n=7)
+# 
+# plot <- georg.rm.HS %>%
+#   mutate(phylum= ifelse(phylum %in% top_phylum$phylum, phylum, "other"),
+#          phylum = gsub("p__(.*)","\\1", phylum))%>%
+#   group_by(sample)%>%
+#   mutate(ra = exo.ra/sum(exo.ra))
+# 
+# levels <- plot %>%
+#   filter(grepl("Firmicutes", phylum))%>%
+#   group_by(sample)%>%
+#   summarise(sum.ra = sum(ra))%>%
+#   arrange(sum.ra)
+# 
+# plot$sample <- factor(plot$sample, c(as.character(levels$sample)))
+# 
+# legend_level <- c("other","Spirochaetes","Tenericutes",
+#                   "Fusobacteria","Proteobacteria","Bacteroidetes",
+#                   "Actinobacteria","Firmicutes")
+# 
+# pp.p <- ggplot(plot, aes(x = sample, y = ra,fill = factor(phylum, levels= legend_level)))+
+#   geom_col(alpha = 0.8,width = 0.85, position = "stack")+
+#   scale_fill_manual(values = c("thistle1", "pink","lightsalmon","gold","olivedrab3",
+#                                "turquoise", "steelblue3","darkorchid4"))+
+#   labs(x = "Samples",
+#        y = "Relative abundance",
+#        fill = "Phylum")+
+#   theme(axis.text.x =element_blank(),
+#         axis.ticks.x=element_blank(),
+#         axis.title = element_text(size = 15),
+#         legend.title = element_text(size = 15),
+#         legend.text = element_text(size = 12),
+#         axis.text.y = element_text(size = 12))+
+#   scale_x_discrete(expand = expansion(0)) + 
+#   scale_y_continuous(expand = expansion(0))
+# 
+# pp.g <- ggplot(plot, aes(x = sample, y = ra,fill = factor(phylum, levels= legend_level)))+
+#   geom_col(alpha = 0.8,width = 0.85, position = "stack")+
+#   scale_fill_manual(values = c("thistle1", "pink","lightsalmon","gold","olivedrab3",
+#                                "turquoise", "steelblue3","darkorchid4"))+
+#   labs(x = "Samples",
+#        y = "Relative abundance",
+#        fill = "Phylum")+
+#   theme(axis.text.x =element_blank(),
+#         axis.ticks.x=element_blank(),
+#         axis.title = element_text(size = 8),
+#         legend.title = element_text(size = 8),
+#         legend.text = element_text(size = 6),
+#         axis.text.y = element_text(size = 6))+
+#   scale_x_discrete(expand = expansion(0)) + 
+#   scale_y_continuous(expand = expansion(0))
+# 
+# x <- list(pp.p,pp.g)
+# return(x)
+# }
+# 
+# ms <- micro_stack(georgia.taxo)
+# ggsave("~/georgia/figures/poster/stack_microbes(0.66).png",ms[[1]], height = 5, width = 8.5)
+# ggsave("~/georgia/figures/grant/stack_microbes(0.66).png",ms[[2]], height = 3, width = 5)
+
+```
+
+Deprecated
+
+```{r}
+
+        # axis.title = element_text(size = 8),
+        # legend.title = element_text(size = 8),
+        # legend.text = element_text(size = 6),
+        # axis.text.y = element_text(size = 6
+```
+

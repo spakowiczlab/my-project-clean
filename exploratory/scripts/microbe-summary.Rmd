@@ -1,0 +1,237 @@
+---
+title: "microbe-summary"
+author: "Dan Spakowicz"
+date: "7/6/2022"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+
+library(dplyr)
+library(tidyr)
+library(forcats)
+library(stringr)
+library(ggplot2)
+library(scales)
+```
+
+```{r}
+micro <- readRDS("../data/microbiota_counts_2025.Rdata")
+```
+
+
+
+```{r}
+
+# Harmonize to your column names
+# accepts either species/Taxonomy, counts/Count/Abundance, etc.
+micro_std <- micro %>%
+  mutate(
+    species = dplyr::coalesce(.data$species),
+    counts  = dplyr::coalesce(.data$counts),
+    domain  = dplyr::coalesce(.data$domain),
+    kingdom = dplyr::coalesce(.data$kingdom)
+  )
+
+# ---- 2) Keep positive counts & parse sample -> PatientID (optional) ----
+# If your sample names already encode patient + timepoint like "DSpakowicz001_10_104_S2",
+# keep your original parsing block; otherwise, just use sample as PatientID.
+metaT_timepoints <- micro_std %>%
+  filter(!is.na(sample), !is.na(counts), counts > 0) %>%
+  mutate(SampleID = sample) %>%
+  # --- keep this block if your samples have suffixes like ".1", ".2", etc. ---
+  mutate(SampleID = case_when(
+    str_detect(SampleID, "\\.1$") ~ str_replace(SampleID, "\\.1$", "_baseline"),
+    str_detect(SampleID, "\\.2$") ~ str_replace(SampleID, "\\.2$", "_week 4"),
+    str_detect(SampleID, "\\.3$") ~ str_replace(SampleID, "\\.3$", "_week 7"),
+    str_detect(SampleID, "\\.4$") ~ str_replace(SampleID, "\\.4$", "_1 month"),
+    TRUE ~ SampleID
+  )) %>%
+  # split SampleID -> PatientID + Timepoint when possible; if not, PatientID == SampleID
+  separate(col = SampleID, into = c("PatientID", "Timepoint"), sep = "_", remove = FALSE, fill = "right", extra = "merge") %>%
+  mutate(PatientID = if_else(is.na(PatientID), sample, PatientID))
+
+# ---- 3) Classify rows as microbe / human / other using your columns ----
+metaT_microbe <- metaT_timepoints %>%
+  filter(str_detect(coalesce(domain, ""), "d__Bacteria") |
+           str_detect(coalesce(kingdom, ""), "k__Fungi"))
+
+metaT_human <- metaT_timepoints %>%
+  filter(str_detect(coalesce(species, ""), "s__Homo[ _]sapiens")) %>%
+  group_by(PatientID) %>%
+  summarize(human_total = sum(counts, na.rm = TRUE), .groups = "drop")
+
+metaT_other <- metaT_timepoints %>%
+  filter(!str_detect(coalesce(domain, ""), "d__Bacteria") &
+           !str_detect(coalesce(kingdom, ""), "k__Fungi") &
+           !str_detect(coalesce(species, ""), "s__Homo[ _]sapiens")) %>%
+  group_by(PatientID) %>%
+  summarize(other_total = sum(counts, na.rm = TRUE), .groups = "drop")
+
+# ---- 4) Aggregate per PatientID and compute proportions ----
+metaT_samples <-
+  metaT_microbe %>%
+  group_by(PatientID) %>%
+  summarize(microbe_total = sum(counts, na.rm = TRUE), .groups = "drop") %>%
+  left_join(metaT_human,  by = "PatientID") %>%
+  left_join(metaT_other,  by = "PatientID") %>%
+  mutate(
+    across(c(microbe_total, human_total, other_total), ~replace_na(., 0)),
+    total_sum   = microbe_total + human_total + other_total,
+    microbe_prop = if_else(total_sum > 0, microbe_total / total_sum, 0),
+    human_prop   = if_else(total_sum > 0, human_total   / total_sum, 0),
+    other_prop   = if_else(total_sum > 0, other_total   / total_sum, 0)
+  )
+
+# ---- 5) Long format for plotting ----
+plot_sample_long <-
+  metaT_samples %>%
+  select(PatientID, microbe_prop, human_prop, other_prop, total_sum) %>%
+  pivot_longer(
+    cols = c(microbe_prop, human_prop, other_prop),
+    names_to = "category",
+    values_to = "proportion"
+  ) %>%
+  mutate(
+    category = recode(category,
+                      "microbe_prop" = "microbe",
+                      "human_prop"   = "human",
+                      "other_prop"   = "other"),
+    category = fct_relevel(category, "other", "human", "microbe")
+  )
+
+# ---- 6) Plot (stacked, horizontal labels on the left axis) ----
+p <- ggplot(plot_sample_long, aes(x = proportion, y = PatientID, fill = category)) +
+  geom_col(position = "stack", width = 0.85) +
+  geom_text(
+    data = distinct(plot_sample_long, PatientID, total_sum),
+    inherit.aes = FALSE,
+    aes(x = 1.05, y = PatientID, label = scales::comma(total_sum)),
+    size = 3, hjust = 0
+  ) +
+  scale_x_continuous(
+    labels = scales::percent,
+    breaks = seq(0, 1, by = 0.25),
+    expand = expansion(mult = c(0, 0.15))
+  ) +
+  scale_fill_manual(
+    values = c("microbe" = "#66b266", "human" = "#e07b7b", "other" = "#7bb5d0"),
+    breaks = c("other", "human", "microbe"),
+    name   = "Category"
+  ) +
+  labs(x = "Proportion", y = "Patient ID") +
+  theme_minimal() +
+  theme(
+    axis.text.y = element_text(size = 10),
+    axis.text.x = element_text(size = 10),
+    legend.position = "right"
+  )
+
+p
+
+ggsave("../figures/metaT-sample_stacked-bar.png", plot = p,
+       height = 8, width = 15, dpi = 300)
+
+```
+
+
+```{r}
+relabun_mic <- micro %>%
+  group_by(sample) %>%
+  mutate(rel_abun = counts / sum(counts)) %>%  # Calculate within each sample -->
+  ungroup()
+
+micro_stack <- function(relabun_mic, top_n = 7, order_by_phylum = "Firmicutes") {
+  georg.rm.HS <- relabun_mic %>%
+    # match both "s__Homo sapiens" and "s__Homo_sapiens"
+    filter(!str_detect(species %||% "", "s__Homo[ _]sapiens")) %>%
+    select(sample, phylum, rel_abun) %>%
+    # normalize phylum labels like "p__Firmicutes" -> "Firmicutes"
+    mutate(phylum = str_replace(phylum %||% "", "^p__", ""))
+
+  # pick top-N phyla globally by abundance
+  top_phylum <- georg.rm.HS %>%
+    group_by(phylum) %>%
+    summarise(sum_ra = sum(rel_abun, na.rm = TRUE), .groups = "drop") %>%
+    slice_max(order_by = sum_ra, n = top_n) %>%
+    pull(phylum)
+
+  plot_df <- georg.rm.HS %>%
+    mutate(phylum = if_else(phylum %in% top_phylum, phylum, "Other")) %>%
+    group_by(sample) %>%
+    mutate(ra = if_else(sum(rel_abun, na.rm = TRUE) > 0, rel_abun / sum(rel_abun, na.rm = TRUE), 0)) %>%
+    ungroup()
+
+  # order samples by the chosen phylum’s within-sample abundance (ascending)
+  levels_tbl <- plot_df %>%
+    group_by(sample) %>%
+    summarise(order_key = sum(ra[phylum == order_by_phylum], na.rm = TRUE), .groups = "drop") %>%
+    arrange(order_key)
+
+  plot_df <- plot_df %>%
+    mutate(sample = factor(sample, levels = levels_tbl$sample))
+
+  return(plot_df)
+}
+
+# usage
+plot <- micro_stack(relabun_mic)  # returns tidy data ready for ggplot
+
+
+# saveRDS(plot, file = "../data/derived/microbe_phylum_long.RData")
+```
+
+Load filtered data for figure generation
+
+```{r}
+plot <- readRDS("../data/derived/microbe_phylum_long.RData")
+
+legend_level <- c("other","Spirochaetes","Tenericutes",
+                  "Fusobacteria","Proteobacteria","Bacteroidetes",
+                  "Actinobacteria","Firmicutes")
+
+colors <- c("thistle1", "pink","lightsalmon","gold","olivedrab3",
+                               "turquoise", "steelblue3","darkorchid4")
+
+
+pp <- ggplot(plot, aes(x = sample, y = ra,fill = factor(phylum, levels= legend_level)))+
+  geom_col(alpha = 0.8,width = 0.85, position = "stack")+
+  scale_fill_manual(values = colors)+
+  labs(x = "Samples",
+       y = "Relative abundance",
+       fill = "Phylum") +
+  theme(axis.text.x =element_blank(),
+        axis.ticks.x=element_blank()) +
+  scale_x_discrete(expand = expansion(0)) + 
+  scale_y_continuous(expand = expansion(0))
+
+pp
+ggsave("../figures/grant/stack_microbes(0.66).png", height = 3, width = 4)
+```
+
+
+```{r}
+pp +
+  theme(axis.title = element_text(size = 15),
+        legend.title = element_text(size = 15),
+        legend.text = element_text(size = 12),
+        axis.text.y = element_text(size = 12))
+
+ggsave("../figures/poster/stack_microbes(0.66).png", height = 5, width = 8.5)
+
+```
+
+
+Deprecated
+```{r}
+  # theme(axis.text.x =element_blank(),
+  #       axis.ticks.x=element_blank(),
+  #       axis.title = element_text(size = 8),
+  #       legend.title = element_text(size = 8),
+  #       legend.text = element_text(size = 6),
+  #       axis.text.y = element_text(size = 6))+
+  # scale_x_discrete(expand = expansion(0)) + 
+  # scale_y_continuous(expand = expansion(0))
+```
+
